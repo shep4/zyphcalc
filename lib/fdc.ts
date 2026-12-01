@@ -55,9 +55,11 @@ function pick(rs: Row[], ids: number[], nums: string[], unit?: string): number |
 export function per100gFromNutrients(foodNutrients: Any[] | undefined): Macros | undefined {
   const rs = rows(foodNutrients);
   if (rs.length === 0) return undefined;
-  const protein = pick(rs, IDS.protein, IDS.proteinNum) ?? 0;
-  const fat = pick(rs, IDS.fat, IDS.fatNum) ?? 0;
-  const carbs = pick(rs, IDS.carbs, IDS.carbsNum) ?? 0;
+  // USDA "carbs by difference" can come out slightly negative (e.g. -0.4) — clamp to 0
+  const nonNeg = (v: number | undefined) => Math.max(0, v ?? 0);
+  const protein = nonNeg(pick(rs, IDS.protein, IDS.proteinNum));
+  const fat = nonNeg(pick(rs, IDS.fat, IDS.fatNum));
+  const carbs = nonNeg(pick(rs, IDS.carbs, IDS.carbsNum));
   let kcal = pick(rs, IDS.kcal, IDS.kcalNum, "kcal");
   if (kcal == null) {
     const kj = pick(rs, IDS.kj, IDS.kjNum);
@@ -120,7 +122,8 @@ export function portionsFromDetail(d: Any): Portion[] {
       const amt = Number(p?.amount);
       const unitName = String(p?.measureUnit?.name ?? "").trim();
       const modifier = String(p?.modifier ?? "").trim();
-      const unit = unitName && unitName.toLowerCase() !== "undetermined" ? unitName : "";
+      let unit = unitName && unitName.toLowerCase() !== "undetermined" ? unitName : "";
+      if (unit.toUpperCase() === "RACC") unit = "standard serving (RACC)";
       const amtStr = Number.isFinite(amt) && amt > 0 ? fmtNum(amt) : "1";
       const label = [amtStr, unit, unit && modifier ? `, ${modifier}` : modifier].join(" ").replace(" ,", ",");
       add(label, grams);

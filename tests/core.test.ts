@@ -215,3 +215,20 @@ test("local dates never jump to UTC tomorrow", () => {
   assert.equal(localDateStr(evening), "2026-12-01");
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
 });
+
+test("live-data quirks: negative carbs clamp, RACC renamed, label grams not doubled", () => {
+  const f = normalizeFood({
+    fdcId: 9, dataType: "Foundation", description: "Chicken, breast, meat and skin, raw",
+    foodNutrients: [
+      { nutrient: { id: 1003, number: "203", unitName: "g" }, amount: 21.4 },
+      { nutrient: { id: 1005, number: "205", unitName: "g" }, amount: -0.4 },
+      { nutrient: { id: 2047, number: "957", unitName: "kcal" }, amount: 127 },
+    ],
+    foodPortions: [{ amount: 1, gramWeight: 114, measureUnit: { name: "RACC" }, modifier: "" }],
+  })!;
+  assert.equal(f.per100g!.carbs, 0);
+  assert.equal(f.portions[0].label, "1 standard serving (RACC)");
+  const b = normalizeFood({ ...brandedSearchHit, householdServingFullText: "3/4 cup (170g)" })!;
+  const serving = modeOptions(b).find((o) => o.mode === "serving")!;
+  assert.equal(serving.label, "3/4 cup (170g)");
+});

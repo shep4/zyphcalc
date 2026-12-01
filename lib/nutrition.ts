@@ -56,8 +56,10 @@ export function modeOptions(food: Food): ModeOption[] {
     opts.push({ mode: "oz", label: "oz" });
   }
   if (food.perServing || (food.per100g && food.servingGrams)) {
-    const g = food.servingGrams ? ` (${r1(food.servingGrams)} g)` : "";
-    opts.push({ mode: "serving", label: `${food.servingLabel || "serving"}${g}` });
+    const label = food.servingLabel || "serving";
+    const hasGrams = /\d\s*(g|ml)\)/i.test(label);
+    const g = food.servingGrams && !hasGrams ? ` (${r1(food.servingGrams)} g)` : "";
+    opts.push({ mode: "serving", label: `${label}${g}` });
   }
   if (gramBased) {
     for (const p of food.portions) {
