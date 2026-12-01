@@ -1,0 +1,209 @@
+// Normalizes USDA FoodData Central (FDC) API responses into zyphcalc foods.
+// Works for every FDC data type: Foundation, SR Legacy, Survey (FNDDS), Branded.
+import type { Food, Macros, Portion } from "./types";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+const IDS = {
+  kcal: [1008, 2047, 2048],
+  kcalNum: ["208", "957", "958"],
+  kj: [1062],
+  kjNum: ["268"],
+  protein: [1003],
+  proteinNum: ["203"],
+  fat: [1004],
+  fatNum: ["204"],
+  carbs: [1005, 1050],
+  carbsNum: ["205", "205.2"],
+  fiber: [1079],
+  fiberNum: ["291"],
+  sugar: [2000, 1063],
+  sugarNum: ["269", "269.3"],
+  sodium: [1093],
+  sodiumNum: ["307"],
+};
+
+type Row = { id?: number; num?: string; unit: string; value: number };
+
+function rows(foodNutrients: Any[] | undefined): Row[] {
+  if (!Array.isArray(foodNutrients)) return [];
+  const out: Row[] = [];
+  for (const n of foodNutrients) {
+    const id = n?.nutrientId ?? n?.nutrient?.id;
+    const num = String(n?.nutrientNumber ?? n?.nutrient?.number ?? n?.number ?? "");
+    const unit = String(n?.unitName ?? n?.nutrient?.unitName ?? "").toLowerCase();
+    const value = Number(n?.value ?? n?.amount);
+    if (!Number.isFinite(value)) continue;
+    out.push({ id: typeof id === "number" ? id : Number(id) || undefined, num, unit, value });
+  }
+  return out;
+}
+
+function pick(rs: Row[], ids: number[], nums: string[], unit?: string): number | undefined {
+  // respect the priority order of ids
+  for (let i = 0; i < Math.max(ids.length, nums.length); i++) {
+    const r = rs.find(
+      (x) => (x.id === ids[i] || (nums[i] && x.num === nums[i])) && (!unit || x.unit === unit),
+    );
+    if (r) return r.value;
+  }
+  return undefined;
+}
+
+/** Nutrients per 100 g from an FDC nutrient list (search or detail format). */
+export function per100gFromNutrients(foodNutrients: Any[] | undefined): Macros | undefined {
+  const rs = rows(foodNutrients);
+  if (rs.length === 0) return undefined;
+  const protein = pick(rs, IDS.protein, IDS.proteinNum) ?? 0;
+  const fat = pick(rs, IDS.fat, IDS.fatNum) ?? 0;
+  const carbs = pick(rs, IDS.carbs, IDS.carbsNum) ?? 0;
+  let kcal = pick(rs, IDS.kcal, IDS.kcalNum, "kcal");
+  if (kcal == null) {
+    const kj = pick(rs, IDS.kj, IDS.kjNum);
+    kcal = kj != null ? kj / 4.184 : protein * 4 + carbs * 4 + fat * 9;
+  }
+  return {
+    kcal,
+    protein,
+    carbs,
+    fat,
+    fiber: pick(rs, IDS.fiber, IDS.fiberNum) ?? 0,
+    sugar: pick(rs, IDS.sugar, IDS.sugarNum) ?? 0,
+    sodium: pick(rs, IDS.sodium, IDS.sodiumNum) ?? 0,
+  };
+}
+
+function normUnit(u: unknown): "g" | "ml" | null {
+  const s = String(u ?? "").trim().toLowerCase();
+  if (["g", "gm", "grm", "gram", "grams"].includes(s)) return "g";
+  if (["ml", "mlt", "milliliter", "milliliters"].includes(s)) return "ml";
+  return null;
+}
+
+function fmtNum(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+function cleanName(s: string): string {
+  const t = String(s || "").trim();
+  // Branded items are often ALL CAPS — make them readable.
+  if (t && t === t.toUpperCase() && /[A-Z]/.test(t)) {
+    return t.toLowerCase().replace(/(^|[\s,(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+  }
+  return t;
+}
+
+/** Household measures ("1 cup, chopped" = 128 g) from an FDC detail response. */
+export function portionsFromDetail(d: Any): Portion[] {
+  const out: Portion[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, grams: number) => {
+    label = label.replace(/\s+/g, " ").trim();
+    if (!label || !(grams > 0)) return;
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ label, grams });
+  };
+
+  if (Array.isArray(d?.foodPortions)) {
+    const sorted = [...d.foodPortions].sort((a: Any, b: Any) => (a?.sequenceNumber ?? 0) - (b?.sequenceNumber ?? 0));
+    for (const p of sorted) {
+      const grams = Number(p?.gramWeight);
+      const desc = String(p?.portionDescription ?? "").trim();
+      if (desc && !/quantity not specified/i.test(desc)) {
+        add(desc, grams);
+        continue;
+      }
+      if (/quantity not specified/i.test(desc)) continue;
+      const amt = Number(p?.amount);
+      const unitName = String(p?.measureUnit?.name ?? "").trim();
+      const modifier = String(p?.modifier ?? "").trim();
+      const unit = unitName && unitName.toLowerCase() !== "undetermined" ? unitName : "";
+      const amtStr = Number.isFinite(amt) && amt > 0 ? fmtNum(amt) : "1";
+      const label = [amtStr, unit, unit && modifier ? `, ${modifier}` : modifier].join(" ").replace(" ,", ",");
+      add(label, grams);
+    }
+  }
+
+  // Survey search results carry "foodMeasures" instead
+  if (Array.isArray(d?.foodMeasures)) {
+    for (const m of d.foodMeasures) {
+      const text = String(m?.disseminationText ?? "").trim();
+      if (/quantity not specified/i.test(text)) continue;
+      add(text, Number(m?.gramWeight));
+    }
+  }
+  return out;
+}
+
+function brandedServing(d: Any): { label: string; grams: number } | undefined {
+  const size = Number(d?.servingSize);
+  const unit = normUnit(d?.servingSizeUnit);
+  if (!(size > 0) || !unit) return undefined;
+  const hh = String(d?.householdServingFullText ?? "").trim();
+  const base = hh || "1 serving";
+  // grams get shown next to the label by the UI; ml servings are treated as ≈ g (water density)
+  const label = unit === "ml" ? `${base} (${fmtNum(size)} ml)` : base;
+  return { label, grams: size };
+}
+
+/** FDC food (detail or search hit) → zyphcalc Food. */
+export function normalizeFood(d: Any): Food | null {
+  const fdcId = d?.fdcId;
+  if (!fdcId) return null;
+  const per100g = per100gFromNutrients(d?.foodNutrients);
+  if (!per100g) return null;
+  const dataType = String(d?.dataType ?? "");
+  const brand = cleanName(d?.brandName || d?.brandOwner || "") || undefined;
+
+  const food: Food = {
+    id: `usda:${fdcId}`,
+    source: "usda",
+    name: cleanName(d?.description ?? "Unnamed food"),
+    brand,
+    dataType,
+    per100g,
+    portions: portionsFromDetail(d),
+  };
+
+  const serving = brandedServing(d);
+  if (serving) {
+    food.servingLabel = serving.label;
+    food.servingGrams = serving.grams;
+  }
+  return food;
+}
+
+/** Compact row for search lists. */
+export type SearchHit = {
+  fdcId: number;
+  name: string;
+  brand?: string;
+  dataType: string;
+  kcal100: number;
+  protein100: number;
+  carbs100: number;
+  fat100: number;
+  serving?: string;
+};
+
+export function searchHit(d: Any): SearchHit | null {
+  const f = normalizeFood(d);
+  if (!f || !f.per100g) return null;
+  return {
+    fdcId: Number(d.fdcId),
+    name: f.name,
+    brand: f.brand,
+    dataType: f.dataType ?? "",
+    kcal100: Math.round(f.per100g.kcal),
+    protein100: Math.round(f.per100g.protein * 10) / 10,
+    carbs100: Math.round(f.per100g.carbs * 10) / 10,
+    fat100: Math.round(f.per100g.fat * 10) / 10,
+    serving: f.servingLabel,
+  };
+}
+
+export const GENERIC_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)"];
+export const BRANDED_TYPES = ["Branded"];
