@@ -59,10 +59,10 @@ function StatusDot() {
       text = "Saved · offline";
     }
   } else {
-    text = "Saved on device";
+    text = "Saved";
   }
   return (
-    <div className="row small" style={{ gap: 6, color: "var(--muted)" }} title={save.error || sync.error || ""}>
+    <div className="row small" style={{ gap: 6, color: "var(--muted)", whiteSpace: "nowrap" }} title={save.error || sync.error || ""}>
       <span style={{ width: 8, height: 8, borderRadius: 99, background: color, display: "inline-block" }} />
       {text}
     </div>
