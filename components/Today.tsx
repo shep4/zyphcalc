@@ -92,7 +92,10 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
       {MEALS.map((meal) => {
         const items = dayEntries.filter((e) => e.meal === meal);
         const mt = sumMacros(items.map((e) => e.macros));
-        const yCount = data.entries.filter((e) => e.date === yesterday && e.meal === meal).length;
+        const ySrc = data.entries.filter((e) => e.date === yesterday && e.meal === meal);
+        const yCount = ySrc.length;
+        // hide "copy" once those foods are already here, so a double-tap can't log the meal twice
+        const alreadyCopied = yCount > 0 && ySrc.every((y) => items.some((i) => i.food.id === y.food.id));
         return (
           <div className="card" key={meal}>
             <div className="row between">
@@ -126,7 +129,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
               <button className="btn sm" onClick={() => setAdding(meal)}>
                 + Add food
               </button>
-              {yCount > 0 && (
+              {yCount > 0 && !alreadyCopied && (
                 <button
                   className="btn sm ghost"
                   onClick={() => dispatch({ type: "copyMeal", from: yesterday, to: date, meal })}

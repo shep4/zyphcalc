@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { localDateStr } from "@/lib/nutrition";
 import { StoreProvider, useStore } from "@/lib/store";
 import { Foods } from "./Foods";
@@ -41,10 +41,60 @@ const ICONS: Record<View, React.ReactNode> = {
 
 const LABELS: Record<View, string> = { today: "Log", foods: "Foods", weight: "Weight", settings: "Targets" };
 
+function StatusDot() {
+  const { save, sync } = useStore();
+  let color = "var(--green)";
+  let text = "Saved";
+  if (!save.ok) {
+    color = "var(--red)";
+    text = "Not saving";
+  } else if (sync.code) {
+    if (sync.status === "syncing") {
+      color = "var(--blue)";
+      text = "Syncing";
+    } else if (sync.status === "ok") {
+      text = "Synced";
+    } else if (sync.status === "error" || sync.status === "unavailable") {
+      color = "var(--purple)";
+      text = "Saved · offline";
+    }
+  } else {
+    text = "Saved on device";
+  }
+  return (
+    <div className="row small" style={{ gap: 6, color: "var(--muted)" }} title={save.error || sync.error || ""}>
+      <span style={{ width: 8, height: 8, borderRadius: 99, background: color, display: "inline-block" }} />
+      {text}
+    </div>
+  );
+}
+
 function Inner() {
-  const { ready } = useStore();
+  const { ready, save } = useStore();
   const [view, setView] = useState<View>("today");
   const [date, setDate] = useState(() => localDateStr());
+
+  // If the app sits open past midnight while showing "today", follow the new day
+  // so morning entries don't land on yesterday.
+  const lastToday = useRef(localDateStr());
+  useEffect(() => {
+    const check = () => {
+      const now = localDateStr();
+      if (now !== lastToday.current) {
+        setDate((d) => (d === lastToday.current ? now : d));
+        lastToday.current = now;
+      }
+    };
+    const onVis = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", check);
+    const iv = setInterval(check, 30000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", check);
+      clearInterval(iv);
+    };
+  }, []);
 
   return (
     <>
@@ -63,7 +113,14 @@ function Inner() {
             <div className="logo-mark">Z</div>
             <span className="logo-text">zyphcalc</span>
           </div>
+          {ready && <StatusDot />}
         </header>
+        {ready && !save.ok && (
+          <div className="note" style={{ borderColor: "rgba(248,113,113,.5)", color: "var(--text)", marginBottom: 12 }}>
+            <b style={{ color: "var(--red)" }}>Entries aren&apos;t being saved on this device.</b> {save.error ? `(${save.error}) ` : ""}
+            Private Browsing or full storage can cause this. Open zyphcalc in a normal Safari tab or from the home-screen app.
+          </div>
+        )}
         {!ready ? (
           <div className="center muted" style={{ padding: 40 }}>
             <span className="spinner" />

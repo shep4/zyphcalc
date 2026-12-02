@@ -37,8 +37,8 @@ export function Settings() {
     try {
       const parsed = validateData(JSON.parse(await file.text()));
       if (!parsed) throw new Error("bad");
-      dispatch({ type: "load", data: parsed });
-      setMsg(`Imported ${parsed.entries.length} entries, ${parsed.customFoods.length} foods, ${parsed.weights.length} weigh-ins.`);
+      dispatch({ type: "merge", data: parsed });
+      setMsg(`Merged backup: ${parsed.entries.length} entries, ${parsed.customFoods.length} foods, ${parsed.weights.length} weigh-ins. Nothing already here was removed.`);
     } catch {
       setMsg("That file isn't a zyphcalc backup.");
     }
@@ -83,11 +83,13 @@ export function Settings() {
         </button>
       </div>
 
+      <SyncCard />
+
       <div className="card stack">
         <h3>Your data</h3>
         <div className="small muted">
-          Everything is saved in this browser on this device. Back it up now and then, and use import to move it to another
-          phone or browser.
+          Saved in this browser on this device after every change. Export makes a file backup; importing one merges it
+          in without deleting anything.
         </div>
         <div className="grid2">
           <button className="btn" onClick={exportData}>
@@ -112,6 +114,118 @@ export function Settings() {
       {msg && <div className="note">{msg}</div>}
 
       <div className="tiny muted center mt">Food data: USDA FoodData Central (public domain).</div>
+    </div>
+  );
+}
+
+function newCode(): string {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return "zc-" + Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+function ago(t?: number): string {
+  if (!t) return "";
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return `${Math.round(s / 3600)} h ago`;
+}
+
+function SyncCard() {
+  const { sync, syncNow, setSyncCode } = useStore();
+  const [entering, setEntering] = useState(false);
+  const [input, setInput] = useState("");
+  const [copied, setCopied] = useState(false);
+  const valid = /^zc-[a-z0-9]{20,64}$/.test(input.trim());
+
+  return (
+    <div className="card stack">
+      <h3>Cloud backup &amp; sync</h3>
+      {!sync.code ? (
+        <>
+          <div className="small muted">
+            Keeps a copy of everything in the cloud so nothing is lost if Safari clears this site, and lets your phone and
+            computer share one log.
+          </div>
+          {!entering ? (
+            <div className="grid2">
+              <button className="btn primary" onClick={() => setSyncCode(newCode())}>
+                Turn on sync
+              </button>
+              <button className="btn" onClick={() => setEntering(true)}>
+                I have a code
+              </button>
+            </div>
+          ) : (
+            <div className="stack">
+              <input
+                className="input"
+                placeholder="zc-…"
+                value={input}
+                onChange={(e) => setInput(e.target.value.toLowerCase())}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              <div className="grid2">
+                <button className="btn" onClick={() => setEntering(false)}>
+                  Cancel
+                </button>
+                <button className="btn primary" disabled={!valid} onClick={() => setSyncCode(input.trim())}>
+                  Connect
+                </button>
+              </div>
+              <div className="tiny muted">Entries already on this device are merged in, not replaced.</div>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="small num">
+            {sync.status === "syncing" && <span className="c">Syncing…</span>}
+            {sync.status === "ok" && <span className="f">Synced {ago(sync.at)}</span>}
+            {sync.status === "error" && <span className="error">Last sync failed: {sync.error}. Your entries are still saved on this device.</span>}
+            {sync.status === "unavailable" && (
+              <span className="p">Cloud storage isn&apos;t connected to the app yet. Entries are saved on this device and will upload once it is.</span>
+            )}
+          </div>
+          <div>
+            <div className="tiny muted" style={{ marginBottom: 4 }}>
+              Your sync code. Treat it like a password: anyone with it can see your log.
+            </div>
+            <div className="row">
+              <code className="input grow" style={{ fontSize: 13, overflowX: "auto", whiteSpace: "nowrap" }}>
+                {sync.code}
+              </code>
+              <button
+                className="btn sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(sync.code!);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>
+          <div className="grid2">
+            <button className="btn" onClick={() => syncNow()}>
+              Sync now
+            </button>
+            <button className="btn ghost" onClick={() => setSyncCode(null)}>
+              Turn off here
+            </button>
+          </div>
+          <div className="tiny muted">On another device: Targets → Cloud backup &amp; sync → I have a code.</div>
+        </>
+      )}
     </div>
   );
 }

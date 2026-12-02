@@ -27,6 +27,7 @@ export type Food = {
   ingredients?: BatchIngredient[]; // for batches
   containers?: number;
   cookedWeight?: number;
+  updatedAt?: number;
 };
 
 export type BatchIngredient = {
@@ -62,15 +63,17 @@ export type LogEntry = {
   grams?: number; // resolved grams when known
   macros: Macros;
   createdAt: number;
+  updatedAt?: number;
 };
 
-export type WeighIn = { date: string; lb: number };
+export type WeighIn = { date: string; lb: number; updatedAt?: number };
 
 export type Settings = {
   kcal: number;
   protein: number;
   fat: number;
   carbs: number | null; // null = auto (fill remaining calories)
+  updatedAt?: number;
 };
 
 export type AppData = {
@@ -79,4 +82,6 @@ export type AppData = {
   customFoods: Food[];
   weights: WeighIn[];
   settings: Settings;
+  /** Tombstones for deletions so they survive merges across tabs/devices: "e:<id>", "f:<id>", "w:<date>" → deletedAt */
+  deleted: Record<string, number>;
 };
