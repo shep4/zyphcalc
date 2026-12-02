@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { BatchIngredient, Food, Macros } from "@/lib/types";
-import { atwaterKcal, buildBatch, describeAmount, foodFromLabel, r0, r1, scaleMacros, sumMacros } from "@/lib/nutrition";
+import type { BatchIngredient, Food } from "@/lib/types";
+import { buildBatch, describeAmount, r0, r1, scaleMacros, sumMacros } from "@/lib/nutrition";
 import { uid, useStore } from "@/lib/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
+import { CustomFoodForm } from "./CustomFoodForm";
 import { MacroLine, MacroPreview, num, Sheet, sourceTag } from "./ui";
 
 export function Foods() {
@@ -20,12 +21,12 @@ export function Foods() {
           + Meal-prep batch
         </button>
         <button className="btn" onClick={() => setLabel("new")}>
-          + Label food
+          + Custom food
         </button>
       </div>
       <div className="note" style={{ marginBottom: 12 }}>
         <b>Batch</b>: weigh every raw ingredient once, set how many containers, and each container gets exact macros.
-        Add the cooked total weight and you can weigh any portion. <b>Label food</b>: type in a nutrition label.
+        Add the cooked total weight and you can weigh any portion. <b>Custom food</b>: type in a nutrition label, then log it by weight.
       </div>
 
       <div className="card">
@@ -88,8 +89,6 @@ export function Foods() {
   );
 }
 
-type Basis = "serving" | "100g";
-
 function LabelForm({
   existing,
   onClose,
@@ -101,169 +100,9 @@ function LabelForm({
   onSave: (f: Food) => void;
   onDelete: (id: string) => void;
 }) {
-  const startBasis: Basis = existing && !existing.perServing ? "100g" : "serving";
-  const src: Macros | undefined = existing ? (startBasis === "100g" ? existing.per100g : existing.perServing) : undefined;
-  const s = (v: number | undefined) => (v == null ? "" : String(r1(v)));
-
-  const [basis, setBasis] = useState<Basis>(startBasis);
-  const [name, setName] = useState(existing?.name ?? "");
-  const [brand, setBrand] = useState(existing?.brand ?? "");
-  const [servingLabel, setServingLabel] = useState(existing?.servingLabel ?? "");
-  const [servingGrams, setServingGrams] = useState(s(existing?.servingGrams));
-  const [kcal, setKcal] = useState(s(src?.kcal));
-  const [p, setP] = useState(s(src?.protein));
-  const [c, setC] = useState(s(src?.carbs));
-  const [f, setF] = useState(s(src?.fat));
-  const [fiber, setFiber] = useState(s(src?.fiber));
-  const [sugar, setSugar] = useState(s(src?.sugar));
-  const [sodium, setSodium] = useState(s(src?.sodium));
-
-  const P = num(p) ?? 0;
-  const C = num(c) ?? 0;
-  const F = num(f) ?? 0;
-  const est = atwaterKcal(P, C, F);
-  const K = num(kcal);
-  const mismatch = K != null && est > 0 && Math.abs(K - est) / Math.max(K, est) > 0.15;
-  const grams = num(servingGrams);
-
-  function build(): Food | null {
-    if (!name.trim()) return null;
-    const id = existing?.id ?? `custom:${uid()}`;
-    if (basis === "serving") {
-      return foodFromLabel(
-        {
-          name,
-          brand,
-          servingLabel: servingLabel || "serving",
-          servingGrams: grams,
-          kcal: K,
-          protein: P,
-          carbs: C,
-          fat: F,
-          fiber: num(fiber),
-          sugar: num(sugar),
-          sodium: num(sodium),
-        },
-        id,
-      );
-    }
-    const per100g: Macros = {
-      kcal: K ?? est,
-      protein: P,
-      carbs: C,
-      fat: F,
-      fiber: num(fiber) ?? 0,
-      sugar: num(sugar) ?? 0,
-      sodium: num(sodium) ?? 0,
-    };
-    return {
-      id,
-      source: "custom",
-      name: name.trim(),
-      brand: brand.trim() || undefined,
-      per100g,
-      servingLabel: grams ? servingLabel || "serving" : undefined,
-      servingGrams: grams,
-      portions: [],
-    };
-  }
-  const food = build();
-
   return (
-    <Sheet title={existing ? "Edit food" : "New label food"} onClose={onClose}>
-      <div className="stack">
-        <div className="grid2">
-          <label className="field">
-            <span>Name</span>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Oikos Pro yogurt" />
-          </label>
-          <label className="field">
-            <span>Brand (optional)</span>
-            <input className="input" value={brand} onChange={(e) => setBrand(e.target.value)} />
-          </label>
-        </div>
-
-        <div>
-          <div className="small muted" style={{ marginBottom: 6 }}>
-            Label values are per…
-          </div>
-          <div className="tabs">
-            <button className={`tab ${basis === "serving" ? "on" : ""}`} onClick={() => setBasis("serving")}>
-              Serving
-            </button>
-            <button className={`tab ${basis === "100g" ? "on" : ""}`} onClick={() => setBasis("100g")}>
-              100 g
-            </button>
-          </div>
-        </div>
-
-        <div className="grid2">
-          <label className="field">
-            <span>Serving name</span>
-            <input className="input" value={servingLabel} onChange={(e) => setServingLabel(e.target.value)} placeholder="3/4 cup" />
-          </label>
-          <label className="field">
-            <span>Serving weight (g)</span>
-            <input className="input num" inputMode="decimal" value={servingGrams} onChange={(e) => setServingGrams(e.target.value)} placeholder="170" />
-          </label>
-        </div>
-        {basis === "serving" && !grams && (
-          <div className="note">
-            Add the serving weight in grams (it&apos;s on the label, e.g. &ldquo;3/4 cup (170g)&rdquo;) so you can log this by weighing it.
-            Without it you can only log whole servings.
-          </div>
-        )}
-
-        <div className="grid4">
-          <label className="field">
-            <span>kcal</span>
-            <input className="input num" inputMode="decimal" value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder={String(r0(est))} />
-          </label>
-          <label className="field">
-            <span className="p">Protein</span>
-            <input className="input num" inputMode="decimal" value={p} onChange={(e) => setP(e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="c">Carbs</span>
-            <input className="input num" inputMode="decimal" value={c} onChange={(e) => setC(e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="f">Fat</span>
-            <input className="input num" inputMode="decimal" value={f} onChange={(e) => setF(e.target.value)} />
-          </label>
-        </div>
-        <div className="grid3">
-          <label className="field">
-            <span>Fiber g</span>
-            <input className="input num" inputMode="decimal" value={fiber} onChange={(e) => setFiber(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Sugar g</span>
-            <input className="input num" inputMode="decimal" value={sugar} onChange={(e) => setSugar(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Sodium mg</span>
-            <input className="input num" inputMode="decimal" value={sodium} onChange={(e) => setSodium(e.target.value)} />
-          </label>
-        </div>
-        {mismatch && (
-          <div className="note">
-            Heads up: macros add up to {r0(est)} kcal (4/4/9) but you entered {r0(K!)}. Double-check the label — some
-            difference is normal (fiber, sugar alcohols, rounding).
-          </div>
-        )}
-
-        <div className="row">
-          {existing && (
-            <button className="btn danger" onClick={() => onDelete(existing.id)}>
-              Delete
-            </button>
-          )}
-          <button className="btn primary grow" disabled={!food} onClick={() => food && onSave(food)}>
-            Save food
-          </button>
-        </div>
-      </div>
+    <Sheet tall title={existing ? "Edit food" : "New custom food"} onClose={onClose}>
+      <CustomFoodForm existing={existing} submitLabel="Save food" onSubmit={onSave} onDelete={onDelete} />
     </Sheet>
   );
 }
@@ -329,7 +168,7 @@ function BatchBuilder({
   }
 
   return (
-    <Sheet title={existing ? "Edit batch" : "New meal-prep batch"} onClose={onClose}>
+    <Sheet tall title={existing ? "Edit batch" : "New meal-prep batch"} onClose={onClose}>
       <div className="stack">
         <label className="field">
           <span>Batch name</span>

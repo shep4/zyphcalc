@@ -24,6 +24,7 @@ export function AddFlow({
   const [picked, setPicked] = useState<{ food: Food; amount: Amount } | null>(null);
   return (
     <Sheet
+      tall
       title={picked ? "How much?" : title}
       onClose={onClose}
       left={

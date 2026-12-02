@@ -6,12 +6,13 @@ import type { SearchHit } from "@/lib/fdc";
 import { recentFoods, uid, useStore } from "@/lib/store";
 import { atwaterKcal, describeAmount, r0 } from "@/lib/nutrition";
 import { num, sourceTag } from "./ui";
+import { CustomFoodForm } from "./CustomFoodForm";
 
-type Tab = "search" | "recent" | "mine" | "quick";
+type Tab = "search" | "recent" | "mine" | "custom";
 type Kind = "all" | "generic" | "branded";
 
 export function FoodPicker({ onPick, allowQuick = true }: { onPick: (food: Food, amount?: Amount) => void; allowQuick?: boolean }) {
-  const { data } = useStore();
+  const { data, dispatch } = useStore();
   const recents = recentFoods(data.entries);
   const [tab, setTab] = useState<Tab>(recents.length ? "recent" : "search");
 
@@ -27,11 +28,9 @@ export function FoodPicker({ onPick, allowQuick = true }: { onPick: (food: Food,
         <button className={`tab ${tab === "mine" ? "on" : ""}`} onClick={() => setTab("mine")}>
           My foods
         </button>
-        {allowQuick && (
-          <button className={`tab ${tab === "quick" ? "on" : ""}`} onClick={() => setTab("quick")}>
-            Quick
-          </button>
-        )}
+        <button className={`tab ${tab === "custom" ? "on" : ""}`} onClick={() => setTab("custom")}>
+          Custom
+        </button>
       </div>
       {tab === "search" && <UsdaSearch onPick={onPick} />}
       {tab === "recent" && (
@@ -56,7 +55,12 @@ export function FoodPicker({ onPick, allowQuick = true }: { onPick: (food: Food,
       {tab === "mine" && (
         <div>
           {data.customFoods.length === 0 && (
-            <div className="empty">No saved foods yet. Add label foods and meal-prep batches in the Foods tab.</div>
+            <div className="stack">
+              <div className="empty">No saved foods yet.</div>
+              <button className="btn block" onClick={() => setTab("custom")}>
+                + Create a custom food
+              </button>
+            </div>
           )}
           {data.customFoods.map((f) => (
             <button key={f.id} className="list-item" onClick={() => onPick(f)}>
@@ -73,7 +77,13 @@ export function FoodPicker({ onPick, allowQuick = true }: { onPick: (food: Food,
           ))}
         </div>
       )}
-      {tab === "quick" && <QuickAdd onPick={onPick} />}
+      {tab === "custom" && (
+        <CustomTab
+          allowTotals={allowQuick}
+          onPick={onPick}
+          onSave={(food) => dispatch({ type: "saveFood", food })}
+        />
+      )}
     </div>
   );
 }
@@ -190,6 +200,49 @@ function UsdaSearch({ onPick }: { onPick: (food: Food) => void }) {
   );
 }
 
+function CustomTab({
+  onPick,
+  onSave,
+  allowTotals,
+}: {
+  onPick: (food: Food, amount?: Amount) => void;
+  onSave: (food: Food) => void;
+  allowTotals: boolean;
+}) {
+  const [mode, setMode] = useState<"weigh" | "totals">("weigh");
+  const [save, setSave] = useState(true);
+  return (
+    <div className="stack">
+      {allowTotals && <div className="chips">
+        <button className={`chip ${mode === "weigh" ? "on" : ""}`} onClick={() => setMode("weigh")}>
+          From a label · log by weight
+        </button>
+        <button className={`chip ${mode === "totals" ? "on" : ""}`} onClick={() => setMode("totals")}>
+          Just totals (eating out)
+        </button>
+      </div>}
+      {mode === "weigh" ? (
+        <CustomFoodForm
+          submitLabel="Next: enter grams eaten"
+          extra={
+            <label className="row small" style={{ cursor: "pointer" }}>
+              <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+              Save to My foods for next time
+            </label>
+          }
+          onSubmit={(food) => {
+            if (save) onSave(food);
+            const weighable = !!food.per100g;
+            onPick(food, weighable ? { mode: "g", qty: food.servingGrams ? Math.round(food.servingGrams) : 100 } : { mode: "serving", qty: 1 });
+          }}
+        />
+      ) : (
+        <QuickAdd onPick={onPick} />
+      )}
+    </div>
+  );
+}
+
 function QuickAdd({ onPick }: { onPick: (food: Food, amount?: Amount) => void }) {
   const [name, setName] = useState("");
   const [kcal, setKcal] = useState("");
@@ -202,7 +255,7 @@ function QuickAdd({ onPick }: { onPick: (food: Food, amount?: Amount) => void })
   const K = num(kcal) ?? atwaterKcal(P, C, F);
   return (
     <div className="stack">
-      <div className="note">For when you can&apos;t weigh it (eating out). Calories left blank are calculated from macros (4/4/9).</div>
+      <div className="note">For when you can&apos;t weigh it. Calories left blank are calculated from macros (4/4/9). Not saved to My foods.</div>
       <label className="field">
         <span>Name</span>
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chipotle bowl" />

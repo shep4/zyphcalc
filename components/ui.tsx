@@ -1,10 +1,43 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Macros } from "@/lib/types";
 import { r0, r1 } from "@/lib/nutrition";
 
-export function Sheet({ title, onClose, children, left }: { title: string; onClose: () => void; children: ReactNode; left?: ReactNode }) {
+export function Sheet({
+  title,
+  onClose,
+  children,
+  left,
+  tall,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  left?: ReactNode;
+  tall?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  // iPhone: the keyboard shrinks the *visual* viewport but not the layout one, so a plain fixed
+  // bottom sheet ends up behind the keyboard. Pin the sheet to the visible area instead.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return;
+    const update = () => {
+      el.style.setProperty("--vvh", `${vv.height}px`);
+      el.style.setProperty("--vvtop", `${vv.offsetTop}px`);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -16,8 +49,8 @@ export function Sheet({ title, onClose, children, left }: { title: string; onClo
     };
   }, [onClose]);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={ref} className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet ${tall ? "tall" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-head">
           <div className="row">
             {left}
