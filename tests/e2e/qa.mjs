@@ -146,7 +146,7 @@ await p.locator("label", { hasText: "Containers" }).locator("input").fill("5");
 await p.locator("label", { hasText: "Cooked total weight" }).locator("input").fill("2500");
 await p.getByRole("button", { name: "Add ingredient" }).click();
 await p.getByRole("button", { name: "Recent", exact: true }).click();
-await p.getByText("Chicken, broilers or fryers").first().click();
+await p.locator(".sheet").getByText("Chicken, broilers or fryers").first().click();
 await p.locator("input.input.num").first().fill("1800");
 await p.getByRole("button", { name: "Add to batch" }).click();
 const per = (await p.locator(".preview").first().innerText()).replace(/\n/g, " ");
@@ -165,10 +165,10 @@ const rem = (await p.locator(".subcard", { hasText: "Remaining" }).innerText()).
 check("remaining after 500 g: 4 of 5 containers, 2,000 g, 1,728 kcal", rem.includes("2,000") && rem.includes("1,728") && /\b4\b/.test(rem), rem);
 await p.screenshot({ path: `${SHOTS}/m5-batch-remaining.png`, fullPage: true });
 await p.getByRole("button", { name: "Close" }).click();
-check("Foods list shows remaining", (await p.locator(".food-row", { hasText: "Lunch prep" }).innerText()).includes("4 of 5 left"));
+check("Foods list shows remaining", (await p.locator(".food-row.prep", { hasText: "Lunch prep" }).innerText()).includes("4 of 5 left"));
 
 // recipe
-await p.getByRole("button", { name: "Recipe" }).first().click();
+await p.locator(".create", { hasText: "Recipe" }).click();
 await p.getByPlaceholder("Chicken tacos").fill("Chicken tacos");
 await p.getByRole("button", { name: "Add ingredient" }).click();
 await p.getByRole("button", { name: "Saved", exact: true }).click();
@@ -181,7 +181,8 @@ check("recipe saved and filtered", (await p.locator(".food-row").allTextContents
 await p.screenshot({ path: `${SHOTS}/m6-foods.png`, fullPage: true });
 
 // history
-await p.getByRole("button", { name: "History" }).click();
+await p.getByRole("button", { name: "All", exact: true }).click();
+await p.getByRole("button", { name: /Full history/ }).click();
 check("food history lists logged foods", (await p.locator(".sheet .food-row").count()) >= 3);
 await p.getByRole("button", { name: "Close" }).click();
 

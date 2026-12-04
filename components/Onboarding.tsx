@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ArrowRight, Cloud, Sparkles, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Cloud, RotateCcw, Sparkles, Upload } from "lucide-react";
 import { DEFAULT_SETTINGS } from "@/lib/core/merge";
 import { r0, resolveTargets } from "@/lib/core/nutrition";
 import { waterIn, weightIn } from "@/lib/core/units";
+import type { AppData } from "@/lib/core/types";
+import { listSnapshots } from "@/lib/data/localStore";
 import { useStore, validateData } from "@/lib/data/store";
 import { num } from "./ui";
 
@@ -22,6 +24,16 @@ export function Onboarding() {
   const [goal, setGoal] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileErr, setFileErr] = useState<string | null>(null);
+  // If the main copy on this device was unreadable or lost, the newest daily snapshot may still be here.
+  const [snap, setSnap] = useState<{ date: string; data: AppData } | null>(null);
+  useEffect(() => {
+    try {
+      const found = listSnapshots().find((x) => x.data && (x.data.entries.length > 0 || x.data.weights.length > 0));
+      if (found?.data) setSnap({ date: found.date, data: found.data });
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
   const t = resolveTargets({ kcal: num(kcal) ?? 0, protein: num(protein) ?? 0, fat: num(fat) ?? 0, carbs: null });
 
   return (
@@ -38,6 +50,20 @@ export function Onboarding() {
               </div>
               <div className="dim mt-sm">Weigh it, log it, and find your real maintenance calories.</div>
             </div>
+            {snap && (
+              <div className="note">
+                <div className="bold" style={{ color: "var(--text)" }}>Your log from {snap.date} is still on this device</div>
+                <div className="tiny muted mt-sm">
+                  {snap.data.entries.length} entries · {snap.data.weights.length} weigh-ins · {snap.data.customFoods.length} saved foods, kept as a daily safety copy.
+                </div>
+                <button
+                  className="btn soft block mt"
+                  onClick={() => dispatch({ type: "merge", data: { ...snap.data, profile: { ...snap.data.profile, onboarded: true, updatedAt: snap.data.profile.updatedAt ?? 1 } } })}
+                >
+                  <RotateCcw /> Recover it
+                </button>
+              </div>
+            )}
             <button className="btn primary lg block" onClick={() => setStep("profile")}>
               Set up a new profile <ArrowRight />
             </button>

@@ -217,6 +217,18 @@ All math is done at full precision; values are rounded only for display.
 - **Restore.** The welcome screen has "Restore from a backup file" next to "enter sync code".
 - **Tests.** 54 unit tests; e2e: `qa.mjs` (41), `polish.mjs` (26), `photo.mjs` (17), `scan.mjs`; `shots.mjs` captures every screen.
 
+## 11c. 2.2 refinement pass (Dec 4, 2026)
+
+No new data, schema or services — presentation, phone fit and verification only.
+
+- **Log.** `components/Dial.tsx`: `CalorieDial` (calories as the thick ring with a head marker, quarter marks and a second amber/red lap when over; protein / carbs / fat as outer rings; tap the centre to switch Remaining ↔ Eaten) and `useTween` / `CountUp` (requestAnimationFrame easing, off when the system asks for reduced motion). Macro tiles show value / target, a bar with percent, and "g left / Goal hit / g over". "Calories by meal" bar replaces the old 4-segment day progress.
+- **Foods.** One hub: search + scan bar, three create tiles (meal prep / recipe / custom food), filter chips with counts, then sections — Meal prep (container pips, kcal each), Favorites, Recipes, Custom foods, Recently logged. Every row has a + that opens `LogSheet` (log to today, pick the meal). First-run shows a 3-step guide; each empty filter has its own explanation and action.
+- **Weight.** Order on phones: summary → weigh-in → trend → by week → maintenance → history. Chart always renders (0 and 1 weigh-in states), round axis ticks, date ticks, raw weigh-ins as a faint line, 7-day average as the bold line, high/low labels, goal as a dashed line (pinned to the edge with an arrow when it is off-scale). Range stats (change / low / high / weigh-ins). Goal track with a projected date at the current weekly rate. History grouped by month with change vs the previous weigh-in; first 10 rows, "Show all".
+- **Targets.** Same card, four labelled sections (Calories, Macros, Daily extras, Weight goal). Donut for the macro split with grams, kcal and % per macro; calories compared with estimated maintenance when one exists; protein per unit of body weight; "unsaved changes" tag. Streak card: last-7-days row + collapsible milestones.
+- **Phone fit.** Launch screens in `public/splash/` (11 iPhone sizes, wired in `app/layout.tsx`), `apple-mobile-web-app-capable` meta, nav lowered slightly into the home-indicator area with a fade behind it (`.nav-scrim`), landscape side insets, 44px icon buttons / 36–40px small controls, `touch-action: manipulation`, no sticky hover on touch, layout rules for 320–370px screens.
+- **Recovery.** The welcome screen offers "Recover it" when a daily on-device snapshot exists (e.g. the main copy was unreadable). A deliberate "delete everything" removes snapshots too, so nothing is offered afterwards.
+- **Tests.** 54 unit; e2e: `qa.mjs` (41), `polish.mjs` (26), `photo.mjs` (17), `verify.mjs` (36: meal-prep maths by hand, edit/delete, weight history, persistence, what leaves the device, backup, recovery), `mobile.mjs` (100: four iPhone sizes with simulated safe areas), `scan.mjs`. `shots.mjs` takes `SEED=full|few|empty`, `DEVICES=phone,small,desktop`.
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.

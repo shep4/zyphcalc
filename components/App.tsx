@@ -197,6 +197,9 @@ function Inner() {
         )}
       </div>
       {ready && !needsOnboarding && (
+        <div className="nav-scrim" aria-hidden />
+      )}
+      {ready && !needsOnboarding && (
         <nav className="nav" aria-label="Main">
           {NAV.map(({ v, label, Icon }) => (
             <button key={v} className={view === v ? "on" : ""} onClick={() => setView(v)} aria-current={view === v ? "page" : undefined}>

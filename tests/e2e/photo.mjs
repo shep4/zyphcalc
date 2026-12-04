@@ -57,7 +57,13 @@ check("photo actually renders on device 2", loaded === 512, String(loaded));
 await d2.p.locator("header .avatar-btn").click();
 await d2.p.locator('input[type=file][accept="image/*"]').setInputFiles("/home/claude/e2e/face2.png");
 await d2.p.waitForSelector("text=Photo saved to your profile in the cloud", { timeout: 10000 });
-const keys2 = await R(["KEYS", "zyphcalc:avatar:*"]);
+// the old photo is removed right after the new one is stored — allow that second step a moment
+let keys2 = [];
+for (let i = 0; i < 25; i++) {
+  keys2 = await R(["KEYS", "zyphcalc:avatar:*"]);
+  if (keys2.length === 1 && keys2[0] !== keys1[0]) break;
+  await d2.p.waitForTimeout(200);
+}
 check("changing photo replaces old one on server", keys2.length === 1 && keys2[0] !== keys1[0]);
 await d2.p.waitForTimeout(2500);
 await p.getByRole("button", { name: "Sync now" }).click();

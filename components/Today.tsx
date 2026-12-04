@@ -31,9 +31,11 @@ import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
 import { WeekCard } from "./Reports";
-import { Bar, fmt, MacroLine, MacroRings, mealForNow, Sheet, useToast } from "./ui";
+import { CalorieDial, useTween } from "./Dial";
+import { Bar, fmt, MacroLine, mealForNow, Sheet, useToast } from "./ui";
 
 const MEAL_ICON: Record<Meal, typeof Sun> = { breakfast: Sunrise, lunch: Sun, dinner: Moon, snacks: Cookie };
+const MEAL_COLOR: Record<Meal, string> = { breakfast: "#34d399", lunch: "#60a5fa", dinner: "#a78bfa", snacks: "#c7d2fe" };
 
 function dateLabel(date: string): string {
   const today = localDateStr();
@@ -81,8 +83,12 @@ function DateNav({ date, setDate }: { date: string; setDate: (d: string) => void
 
 function MacroTile({ label, color, cls, Icon, eaten, target }: { label: string; color: string; cls: string; Icon: typeof Beef; eaten: number; target: number }) {
   const left = target - eaten;
+  const f = target > 0 ? eaten / target : 0;
+  const w = useTween(Math.min(1, f), 900, 160);
+  const hit = f >= 0.97 && f <= 1.15;
+  const over = f > 1.15;
   return (
-    <div className="mtile">
+    <div className={`mtile ${hit ? "hit" : ""} ${over ? "over" : ""}`} style={{ ["--c" as string]: color }}>
       <div className={`top ${cls}`}>
         <Icon />
         {label}
@@ -91,8 +97,23 @@ function MacroTile({ label, color, cls, Icon, eaten, target }: { label: string; 
         {r0(eaten)}
         <span className="of" style={{ fontWeight: 600 }}> / {r0(target)}</span>
       </div>
-      <div className="of num" style={{ color: left < 0 ? "var(--amber)" : undefined }}>{left >= 0 ? `${r0(left)} g left` : `${r0(-left)} g over`}</div>
-      <Bar thin value={target > 0 ? eaten / target : 0} color={color} over={eaten > target * 1.15} />
+      <div className="mbar-row">
+        <div className="mbar">
+          <i style={{ width: `${w * 100}%` }} />
+        </div>
+        <span className="num">{Math.round(f * 100)}%</span>
+      </div>
+      <div className="foot num">
+        {hit ? (
+          <>
+            <Check /> Goal hit
+          </>
+        ) : left >= 0 ? (
+          `${r0(left)} g left`
+        ) : (
+          `${r0(-left)} g over`
+        )}
+      </div>
     </div>
   );
 }
@@ -109,15 +130,13 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const t = resolveTargets(s);
   const dayEntries = data.entries.filter((e) => e.date === date).sort((a, b) => a.createdAt - b.createdAt);
   const total = sumMacros(dayEntries.map((e) => e.macros));
-  const left = t.kcal - total.kcal;
-  const over = left < 0;
   const mealsLogged = MEALS.filter((m) => dayEntries.some((e) => e.meal === m));
+  const mealKcal = Object.fromEntries(MEALS.map((m) => [m, dayEntries.filter((e) => e.meal === m).reduce((a, e) => a + e.macros.kcal, 0)])) as Record<Meal, number>;
   const yesterday = addDays(date, -1);
   const water = data.water.find((w) => w.date === date)?.oz ?? 0;
   const waterTarget = s.water ?? 0;
   const fiberTarget = s.fiber ?? 0;
   const p = data.profile;
-  const frac = (a: number, b: number) => (b > 0 ? a / b : 0);
 
   const favIds = new Set(data.favorites.map((f) => f.id));
   const quickItems = [
@@ -158,38 +177,47 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
       <div className="cols wide-left">
         <div className="stagger">
           {/* ---- hero ---- */}
-          <div className="card hero">
+          <div className="card hero dash">
             <div className="hero-ring">
-              <MacroRings
-                kcal={frac(total.kcal, t.kcal)}
-                over={over}
-                rings={[
-                  { value: frac(total.protein, t.protein), color: "var(--protein)" },
-                  { value: frac(total.carbs, t.carbs), color: "var(--carbs)" },
-                  { value: frac(total.fat, t.fat), color: "var(--fat)" },
+              <CalorieDial
+                eaten={total.kcal}
+                target={t.kcal}
+                macros={[
+                  { label: "Protein", value: total.protein, target: t.protein, color: "var(--protein)" },
+                  { label: "Carbs", value: total.carbs, target: t.carbs, color: "var(--carbs)" },
+                  { label: "Fat", value: total.fat, target: t.fat, color: "var(--fat)" },
                 ]}
-              >
-                <div>
-                  <div className="eyebrow" style={{ color: over ? "var(--red)" : undefined }}>{over ? "Over by" : "Remaining"}</div>
-                  <div className="display num" style={{ color: over ? "var(--red)" : undefined, margin: "5px 0 6px" }}>
-                    {fmt(Math.abs(r0(left)))}
-                  </div>
-                  <div className="tiny muted num">
-                    <b style={{ color: "var(--text)" }}>{fmt(r0(total.kcal))}</b> of {fmt(r0(t.kcal))} kcal
-                  </div>
-                </div>
-              </MacroRings>
-            </div>
-            <div className="ring-legend">
-              <span><i className="dot" style={{ background: "var(--protein)" }} /> Protein</span>
-              <span><i className="dot" style={{ background: "var(--carbs)" }} /> Carbs</span>
-              <span><i className="dot" style={{ background: "var(--fat)" }} /> Fat</span>
+              />
             </div>
 
             <div className="macro-tiles">
               <MacroTile label="Protein" cls="p" color="var(--protein)" Icon={Beef} eaten={total.protein} target={t.protein} />
               <MacroTile label="Carbs" cls="c" color="var(--carbs)" Icon={Wheat} eaten={total.carbs} target={t.carbs} />
               <MacroTile label="Fat" cls="f" color="var(--fat)" Icon={Droplets} eaten={total.fat} target={t.fat} />
+            </div>
+
+            <div className="mealsplit">
+              <div className="row between tiny muted" style={{ marginBottom: 7 }}>
+                <span className="eyebrow">Calories by meal</span>
+                <span className="row" style={{ gap: 4 }}>
+                  {mealsLogged.length === 4 && <Check size={13} color="var(--green)" />}
+                  {mealsLogged.length}/4 meals logged
+                </span>
+              </div>
+              <div className="msbar" aria-hidden>
+                {MEALS.map((m) => (mealKcal[m] > 0 ? <i key={m} style={{ flexGrow: mealKcal[m], background: MEAL_COLOR[m] }} /> : null))}
+              </div>
+              <div className="mslegend num">
+                {MEALS.map((m) => (
+                  <div key={m} className={mealKcal[m] > 0 ? "" : "off"}>
+                    <span>
+                      <i className="dot" style={{ background: MEAL_COLOR[m] }} />
+                      {MEAL_LABEL[m]}
+                    </span>
+                    <b>{mealKcal[m] > 0 ? fmt(r0(mealKcal[m])) : "—"}</b>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="micro-row num">
@@ -207,21 +235,6 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
               <div>
                 <div className="tiny muted">Sodium</div>
                 <div className="v">{fmt(r0(total.sodium))} mg</div>
-              </div>
-            </div>
-
-            <div className="mt">
-              <div className="row between tiny muted" style={{ marginBottom: 6 }}>
-                <span>Day progress</span>
-                <span className="row" style={{ gap: 4 }}>
-                  {mealsLogged.length === 4 && <Check size={13} color="var(--green)" />}
-                  {mealsLogged.length}/4 meals logged
-                </span>
-              </div>
-              <div className="segs">
-                {MEALS.map((m) => (
-                  <div key={m} className={mealsLogged.includes(m) ? "on" : ""} />
-                ))}
               </div>
             </div>
           </div>

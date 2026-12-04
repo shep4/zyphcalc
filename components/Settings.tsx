@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Award, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Target, Trash2, Upload } from "lucide-react";
-import { achievements, streak } from "@/lib/core/insights";
-import { localDateStr, r0, r1, resolveTargets } from "@/lib/core/nutrition";
+import { Award, Check, ChevronDown, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Target, Trash2, Upload } from "lucide-react";
+import { achievements, streak, weightStats } from "@/lib/core/insights";
+import { addDays, estimateMaintenance, localDateStr, parseDate, r0, r1, resolveTargets } from "@/lib/core/nutrition";
 import { waterIn, waterOut, weightIn, weightOut } from "@/lib/core/units";
 import type { AppData } from "@/lib/core/types";
 import { fetchRestorePoint, listRestorePoints, newSyncCode } from "@/lib/data/cloud";
@@ -187,12 +187,29 @@ function TargetsCard() {
     <label className="field">
       <span className={cls}>{label}</span>
       <div className="suffix">
-        <input className="input num" inputMode="decimal" value={f[k]} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+        <input className="input num" inputMode="decimal" enterKeyHint="done" value={f[k]} placeholder={ph} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
         {suffix && <em>{suffix}</em>}
       </div>
     </label>
   );
   const invalid = !(draft.kcal > 0) || draft.protein < 0 || draft.fat < 0;
+  const dirty = JSON.stringify(f) !== JSON.stringify(init());
+
+  const today = localDateStr();
+  const ws = weightStats(data.weights, s);
+  const m = estimateMaintenance(data.entries, data.weights, today);
+  const gap = m.ok ? m.tdee - t.kcal : null; // + = below maintenance
+  const bodyW = ws.current != null ? weightOut(ws.current, p) : null;
+  const split = [
+    { key: "Protein", cls: "p", color: "var(--protein)", g: t.protein, kcal: t.protein * 4 },
+    { key: "Carbs", cls: "c", color: "var(--carbs)", g: t.carbs, kcal: t.carbs * 4 },
+    { key: "Fat", cls: "f", color: "var(--fat)", g: t.fat, kcal: t.fat * 9 },
+  ];
+  // donut geometry
+  const DR = 46;
+  const DC = 2 * Math.PI * DR;
+  let acc = 0;
+  const goalDelta = draft.goalWeight != null && (draft.startWeight ?? ws.start) != null ? draft.goalWeight - (draft.startWeight ?? ws.start)! : null;
 
   return (
     <div className="card stack">
@@ -201,29 +218,65 @@ function TargetsCard() {
           <Target />
         </div>
         <h3 className="grow">Daily targets</h3>
+        {dirty && <span className="tag am">unsaved changes</span>}
       </div>
-      <div className="grid2">
-        {field("kcal", "Calories", "", "kcal")}
-        {field("protein", "Protein", "p", "g")}
-        {field("fat", "Fat", "f", "g")}
-        {field("carbs", "Carbs", "c", "g", `auto ${r0(t.carbs)}`)}
-        {field("fiber", "Fiber", "", "g")}
-        {field("water", "Water", "", p.waterUnit)}
+
+      <div className="form-section">
+        <span className="eyebrow">Calories</span>
+        {field("kcal", "Calories per day", "", "kcal")}
+        {gap != null && m.ok && (
+          <div className="tiny muted mt-sm num">
+            {Math.abs(gap) < 50
+              ? `Right at your estimated maintenance of ${fmt(r0(m.tdee))} kcal.`
+              : `About ${fmt(r0(Math.abs(gap)))} kcal ${gap > 0 ? "below" : "above"} your estimated maintenance of ${fmt(r0(m.tdee))} — roughly ${r1(Math.abs(weightOut(gap / 500, p)))} ${p.weightUnit} a week ${gap > 0 ? "down" : "up"}.`}
+          </div>
+        )}
       </div>
-      <div>
-        <div className="row" style={{ height: 10, borderRadius: 99, overflow: "hidden", gap: 2 }}>
-          <div style={{ width: `${pct(t.protein * 4)}%`, background: "var(--protein)", height: "100%" }} />
-          <div style={{ width: `${pct(t.carbs * 4)}%`, background: "var(--carbs)", height: "100%" }} />
-          <div style={{ width: `${pct(t.fat * 9)}%`, background: "var(--fat)", height: "100%" }} />
+
+      <div className="form-section">
+        <span className="eyebrow">Macros</span>
+        <div className="macro-split">
+          <div className="donut">
+            <svg viewBox="0 0 120 120" aria-hidden>
+              <g transform="rotate(-90 60 60)">
+                <circle cx="60" cy="60" r={DR} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="14" />
+                {macroKcal > 0 &&
+                  split.map((sg) => {
+                    const len = (sg.kcal / macroKcal) * DC;
+                    const off = acc;
+                    acc += len;
+                    const vis = Math.max(0, len - 2.5);
+                    return <circle key={sg.key} cx="60" cy="60" r={DR} fill="none" stroke={sg.color} strokeWidth="14" strokeDasharray={`${vis} ${DC - vis}`} strokeDashoffset={-off} />;
+                  })}
+              </g>
+            </svg>
+            <div className="donut-c num">
+              <b>{fmt(r0(macroKcal))}</b>
+              <span>kcal</span>
+            </div>
+          </div>
+          <div className="split-rows num">
+            {split.map((sg) => (
+              <div key={sg.key}>
+                <i className="dot" style={{ background: sg.color }} />
+                <span className="n">
+                  {sg.key}
+                  <span className="k">
+                    {r0(sg.g)} g · {fmt(r0(sg.kcal))} kcal
+                  </span>
+                </span>
+                <span className={`pc ${sg.cls}`}>{r0(pct(sg.kcal))}%</span>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="row tiny muted mt-sm num" style={{ gap: 12 }}>
-          <span className="p">P {r0(pct(t.protein * 4))}%</span>
-          <span className="c">C {r0(pct(t.carbs * 4))}%</span>
-          <span className="f">F {r0(pct(t.fat * 9))}%</span>
-          <span className="grow right">{fmt(r0(macroKcal))} kcal from macros</span>
+        <div className="grid3" style={{ marginTop: 12 }}>
+          {field("protein", "Protein", "p", "g")}
+          {field("fat", "Fat", "f", "g")}
+          {field("carbs", "Carbs", "c", "g", "auto")}
         </div>
         {draft.carbs == null ? (
-          <div className="tiny muted mt-sm">Carbs blank = auto: fills whatever calories protein and fat don&apos;t use.</div>
+          <div className="tiny muted mt-sm">Carbs left blank = auto: {r0(t.carbs)} g fills whatever calories protein and fat don&apos;t use.</div>
         ) : (
           Math.abs(macroKcal - t.kcal) > 50 && (
             <div className="tiny warn mt-sm">
@@ -231,11 +284,34 @@ function TargetsCard() {
             </div>
           )
         )}
+        {bodyW != null && bodyW > 0 && t.protein > 0 && (
+          <div className="tiny muted mt-sm num">
+            Protein works out to {(t.protein / bodyW).toFixed(2)} g per {p.weightUnit} of body weight.
+          </div>
+        )}
       </div>
-      <div className="grid2">
-        {field("goal", "Goal weight", "", p.weightUnit, "optional")}
-        {field("start", "Starting weight", "", p.weightUnit, "first weigh-in")}
+
+      <div className="form-section">
+        <span className="eyebrow">Daily extras</span>
+        <div className="grid2">
+          {field("fiber", "Fiber", "", "g")}
+          {field("water", "Water", "", p.waterUnit)}
+        </div>
       </div>
+
+      <div className="form-section">
+        <span className="eyebrow">Weight goal</span>
+        <div className="grid2">
+          {field("start", "Starting weight", "", p.weightUnit, "first weigh-in")}
+          {field("goal", "Goal weight", "", p.weightUnit, "optional")}
+        </div>
+        <div className="tiny muted mt-sm num">
+          {goalDelta != null && Math.abs(goalDelta) >= 0.05
+            ? `${goalDelta < 0 ? "Lose" : "Gain"} ${r1(Math.abs(weightOut(goalDelta, p)))} ${p.weightUnit} in total${ws.toGo != null && draft.goalWeight === s.goalWeight ? ` · ${r1(Math.abs(weightOut(ws.toGo, p)))} to go` : ""}. Progress shows on the Weight tab.`
+            : "Starting weight defaults to your first weigh-in. The goal draws a reference line on the Weight chart."}
+        </div>
+      </div>
+
       <button
         className="btn primary lg block"
         disabled={invalid}
@@ -254,39 +330,65 @@ function TargetsCard() {
 
 function ProgressCard() {
   const { data } = useStore();
+  const [open, setOpen] = useState(false);
   const today = localDateStr();
   const st = streak(data.entries, today);
   const list = achievements(data.entries, data.weights, today, data.settings);
+  const done = list.filter((a) => a.done).length;
+  const logged = new Set(data.entries.map((e) => e.date));
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   return (
-    <div className="card stack">
+    <div className="card">
       <div className="row">
         <div className="icon-tile" style={{ color: "var(--amber)" }}>
           <Flame />
         </div>
         <div className="grow">
           <h3>{st.current}-day streak</h3>
-          <div className="tiny muted">Best {st.best} days · a day counts when anything is logged</div>
+          <div className="tiny muted">Best {st.best} · a day counts when anything is logged</div>
         </div>
       </div>
-      <div className="stack-sm">
-        {list.map((a) => (
-          <div key={a.id} className="row">
-            <Award size={18} color={a.done ? "#fbbf24" : "#5d6684"} />
-            <div className="grow">
-              <div className="row between small">
-                <span className={a.done ? "bold" : "dim"}>{a.title}</span>
-                <span className="tiny muted">{a.done ? "done" : `${r0(a.progress * 100)}%`}</span>
-              </div>
-              <div className="tiny muted">{a.detail}</div>
-              {!a.done && (
-                <div className="mt-sm">
-                  <Bar thin value={a.progress} />
-                </div>
-              )}
-            </div>
+      <div className="week-dots" aria-label="Last 7 days">
+        {week.map((d) => (
+          <div key={d} className={`wd ${logged.has(d) ? "on" : ""} ${d === today ? "today" : ""}`}>
+            <span>{parseDate(d).toLocaleDateString(undefined, { weekday: "narrow" })}</span>
+            <i>{logged.has(d) ? <Check /> : null}</i>
           </div>
         ))}
       </div>
+      <button className="milestones" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="grow">Milestones</span>
+        <span className="medals" aria-hidden>
+          {list.map((a) => (
+            <Award key={a.id} color={a.done ? "#fbbf24" : "#4a5273"} />
+          ))}
+        </span>
+        <span className="num muted">
+          {done}/{list.length}
+        </span>
+        <ChevronDown style={open ? { transform: "rotate(180deg)" } : undefined} />
+      </button>
+      {open && (
+        <div className="stack-sm" style={{ marginTop: 12 }}>
+          {list.map((a) => (
+            <div key={a.id} className="row">
+              <Award size={18} color={a.done ? "#fbbf24" : "#5d6684"} />
+              <div className="grow">
+                <div className="row between small">
+                  <span className={a.done ? "bold" : "dim"}>{a.title}</span>
+                  <span className="tiny muted">{a.done ? "done" : `${r0(a.progress * 100)}%`}</span>
+                </div>
+                <div className="tiny muted">{a.detail}</div>
+                {!a.done && (
+                  <div className="mt-sm">
+                    <Bar thin value={a.progress} />
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

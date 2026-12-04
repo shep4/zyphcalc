@@ -1,17 +1,60 @@
 "use client";
 
-import { useState } from "react";
-import { BookOpen, ChefHat, History, Package, Plus, Scale, ScanBarcode, Star, Trash2, UtensilsCrossed } from "lucide-react";
-import { MEALS, MEAL_LABEL, type BatchIngredient, type Food, type Meal } from "@/lib/core/types";
-import { buildBatch, describeAmount, foodBasis, localDateStr, parseDate, r0, r1, resolveAmount } from "@/lib/core/nutrition";
+import { useMemo, useState, type ReactNode } from "react";
+import { BookOpen, ChefHat, ChevronRight, Clock, History, Package, Plus, Scale, ScanBarcode, Search, Star, Tag, Trash2, UtensilsCrossed } from "lucide-react";
+import { MEALS, MEAL_LABEL, type Amount, type BatchIngredient, type Food, type Meal } from "@/lib/core/types";
+import { buildBatch, defaultAmount, describeAmount, foodBasis, localDateStr, parseDate, r0, r1, resolveAmount } from "@/lib/core/nutrition";
 import { batchStats, foodHistory } from "@/lib/core/insights";
 import { uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
 import { CustomFoodForm } from "./CustomFoodForm";
-import { fmt, MacroLine, MacroPreview, mealForNow, num, PrepTag, Sheet, SourceTag, useToast } from "./ui";
+import { Bar, fmt, MacroLine, MacroPreview, mealForNow, num, PrepTag, Sheet, useToast } from "./ui";
 
 type Filter = "all" | "prep" | "recipe" | "custom" | "fav";
+
+function EmptyCard({ Icon, title, children, action }: { Icon: typeof Star; title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty-card">
+      <div className="ico">
+        <Icon />
+      </div>
+      <h4>{title}</h4>
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/** Log a saved / favorite / previously eaten food to today from the Foods tab. */
+function LogSheet({ food, initial, onClose }: { food: Food; initial?: Amount; onClose: () => void }) {
+  const { addEntry, dispatch } = useStore();
+  const toast = useToast();
+  const [meal, setMeal] = useState<Meal>(mealForNow());
+  return (
+    <Sheet tall title="Log to today" onClose={onClose}>
+      <AmountEditor
+        food={food}
+        initial={initial ?? defaultAmount(food)}
+        submitLabel={`Add to today's ${MEAL_LABEL[meal]}`}
+        onSubmit={(amount, grams, macros, extra) => {
+          const id = addEntry(localDateStr(), meal, food, amount, grams, macros, extra);
+          toast(`Added to today's ${MEAL_LABEL[meal]}`, { label: "Undo", run: () => dispatch({ type: "deleteEntry", id }) });
+          onClose();
+        }}
+        extra={
+          <select className="input" aria-label="Meal" value={meal} onChange={(e) => setMeal(e.target.value as Meal)}>
+            {MEALS.map((m) => (
+              <option key={m} value={m}>
+                {MEAL_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        }
+      />
+    </Sheet>
+  );
+}
 
 export function Foods() {
   const { data, dispatch, addEntry } = useStore();
@@ -20,128 +63,304 @@ export function Foods() {
   const [batch, setBatch] = useState<{ food?: Food; kind: "prep" | "recipe" } | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [history, setHistory] = useState(false);
-  const [scan, setScan] = useState(false);
+  const [find, setFind] = useState<"search" | "scan" | null>(null);
   const [favEdit, setFavEdit] = useState<string | null>(null);
+  const [log, setLog] = useState<{ food: Food; amount?: Amount } | null>(null);
 
-  const foods = data.customFoods.filter((f) => {
-    if (filter === "prep") return f.source === "batch" && f.kind !== "recipe";
-    if (filter === "recipe") return f.source === "batch" && f.kind === "recipe";
-    if (filter === "custom") return f.source === "custom";
-    return true;
-  });
+  const preps = data.customFoods.filter((f) => f.source === "batch" && f.kind !== "recipe");
+  const recipes = data.customFoods.filter((f) => f.source === "batch" && f.kind === "recipe");
+  const customs = data.customFoods.filter((f) => f.source === "custom");
+  const hist = useMemo(() => foodHistory(data.entries).filter((h) => !h.food.id.startsWith("quick:")), [data.entries]);
   const fav = favEdit ? data.favorites.find((f) => f.id === favEdit) : null;
+  const libraryEmpty = data.customFoods.length === 0 && data.favorites.length === 0 && hist.length === 0;
+  const show = (k: Filter) => filter === "all" || filter === k;
+
+  const logBtn = (food: Food, amount?: Amount) => (
+    <button
+      className="plus-btn"
+      aria-label={`Log ${food.name}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        setLog({ food, amount });
+      }}
+    >
+      <Plus />
+    </button>
+  );
+  const rowProps = (open: () => void) => ({ className: "food-row", role: "button", tabIndex: 0, onClick: open, onKeyDown: (e: React.KeyboardEvent) => e.key === "Enter" && open() });
+
+  const savedRow = (f: Food) => {
+    const isRecipe = f.kind === "recipe";
+    const m = (f.perServing ?? f.per100g)!;
+    return (
+      <div key={f.id} {...rowProps(() => (f.source === "batch" ? setBatch({ food: f, kind: isRecipe ? "recipe" : "prep" }) : setLabel(f)))}>
+        <div className="icon-tile sm">{f.source === "batch" ? <BookOpen /> : <UtensilsCrossed />}</div>
+        <div className="grow">
+          <div className="title">{f.name}</div>
+          <div className="sub">
+            per {f.perServing ? f.servingLabel : `100 ${foodBasis(f)}`}
+            {f.brand ? ` · ${f.brand}` : ""}
+          </div>
+          <div className="pills num">
+            <span className="pill p">P {r0(m.protein)}</span>
+            <span className="pill c">C {r0(m.carbs)}</span>
+            <span className="pill f">F {r0(m.fat)}</span>
+          </div>
+        </div>
+        <div className="kc num">
+          <b>{fmt(r0(m.kcal))}</b>
+          <span>kcal</span>
+        </div>
+        {logBtn(f)}
+      </div>
+    );
+  };
+
+  const filters: [Filter, string, number][] = [
+    ["all", "All", data.customFoods.length + data.favorites.length],
+    ["prep", "Meal prep", preps.length],
+    ["recipe", "Recipes", recipes.length],
+    ["custom", "Custom", customs.length],
+    ["fav", "Favorites", data.favorites.length],
+  ];
 
   return (
     <div className="page-narrow">
-      <div className="page-title">Foods</div>
+      <div className="page-title" style={{ marginBottom: 4 }}>Foods</div>
+      <div className="small muted num" style={{ margin: "0 2px 14px" }}>
+        {data.customFoods.length} saved · {data.favorites.length} favorite{data.favorites.length === 1 ? "" : "s"} · {hist.length} logged
+      </div>
 
-      <div className="grid3 stagger" style={{ marginBottom: 14 }}>
-        <button className="card tight center" style={{ margin: 0, cursor: "pointer", color: "inherit" }} onClick={() => setScan(true)}>
-          <ScanBarcode style={{ margin: "2px auto 6px", display: "block", color: "var(--teal)" }} />
-          <div className="small bold">Scan barcode</div>
+      <div className="food-search">
+        <button className="fs-input" onClick={() => setFind("search")}>
+          <Search />
+          <span>Search foods and brands</span>
         </button>
-        <button className="card tight center" style={{ margin: 0, cursor: "pointer", color: "inherit" }} onClick={() => setFilter("fav")}>
-          <Star style={{ margin: "2px auto 6px", display: "block", color: "var(--amber)" }} />
-          <div className="small bold">Favorites</div>
-        </button>
-        <button className="card tight center" style={{ margin: 0, cursor: "pointer", color: "inherit" }} onClick={() => setHistory(true)}>
-          <History style={{ margin: "2px auto 6px", display: "block", color: "var(--purple)" }} />
-          <div className="small bold">History</div>
+        <button className="fs-scan" aria-label="Scan barcode" onClick={() => setFind("scan")}>
+          <ScanBarcode />
         </button>
       </div>
 
-      <button className="btn primary lg block" style={{ marginBottom: 10 }} onClick={() => setBatch({ kind: "prep" })}>
-        <Package /> New meal-prep batch
-      </button>
-      <div className="grid2" style={{ marginBottom: 16 }}>
-        <button className="btn soft" onClick={() => setBatch({ kind: "recipe" })}>
-          <BookOpen /> Recipe
+      <div className="create-grid">
+        <button className="create primary" aria-label="New meal-prep batch" onClick={() => setBatch({ kind: "prep" })}>
+          <span className="icon-tile sm">
+            <Package />
+          </span>
+          <span className="t">Meal prep</span>
+          <span className="d">Weigh once, split into containers</span>
         </button>
-        <button className="btn soft" onClick={() => setLabel("new")}>
-          <Plus /> Custom food
+        <button className="create" aria-label="New recipe" onClick={() => setBatch({ kind: "recipe" })}>
+          <span className="icon-tile sm">
+            <BookOpen />
+          </span>
+          <span className="t">Recipe</span>
+          <span className="d">Exact macros per serving</span>
+        </button>
+        <button className="create" aria-label="New custom food" onClick={() => setLabel("new")}>
+          <span className="icon-tile sm">
+            <Tag />
+          </span>
+          <span className="t">Custom food</span>
+          <span className="d">Copy a nutrition label</span>
         </button>
       </div>
 
-      <div className="hscroll" style={{ marginBottom: 10 }}>
-        {(
-          [
-            ["all", "All"],
-            ["prep", "Meal prep"],
-            ["recipe", "Recipes"],
-            ["custom", "Custom"],
-            ["fav", "Favorites"],
-          ] as [Filter, string][]
-        ).map(([k, l]) => (
-          <button key={k} className={`chip ${filter === k ? "on" : ""}`} onClick={() => setFilter(k)}>
-            {l}
+      {libraryEmpty ? (
+        <div className="card guide">
+          <div className="eyebrow">Getting started</div>
+          <h3 style={{ marginTop: 6 }}>Build your food library</h3>
+          <div className="small muted" style={{ marginTop: 4 }}>Everything you save or log shows up here, ready to log again in a couple of taps.</div>
+          <button className="step" onClick={() => setFind("search")}>
+            <b>1</b>
+            <span className="grow">
+              <span className="t">Search or scan what you eat</span>
+              <span className="d">USDA whole foods, branded products and barcodes.</span>
+            </span>
+            <ChevronRight />
           </button>
-        ))}
-      </div>
-
-      {filter === "fav" ? (
-        <div>
-          <div className="section-title">
-            <h2>Favorites</h2>
+          <button className="step" onClick={() => setBatch({ kind: "prep" })}>
+            <b>2</b>
+            <span className="grow">
+              <span className="t">Batch your meal prep</span>
+              <span className="d">Weigh each raw ingredient once; every container gets exact macros.</span>
+            </span>
+            <ChevronRight />
+          </button>
+          <div className="step" style={{ cursor: "default" }}>
+            <b>3</b>
+            <span className="grow">
+              <span className="t">Star your staples</span>
+              <span className="d">Tap ☆ while logging and the food becomes a one-tap Quick add.</span>
+            </span>
+            <Star style={{ color: "var(--amber)" }} />
           </div>
-          <div className="tiny muted" style={{ margin: "-4px 2px 10px" }}>One tap from Quick add on the Log screen. Tap to change the usual amount.</div>
-          {data.favorites.length === 0 && <div className="empty">Tap ☆ on any food while logging to pin it here.</div>}
-          {data.favorites.map((f) => (
-            <button key={f.id} className="food-row" onClick={() => setFavEdit(f.id)}>
-              <div className="icon-tile sm" style={{ color: "var(--amber)" }}>
-                <Star fill="currentColor" />
-              </div>
-              <div className="grow">
-                <div className="title">{f.food.name}</div>
-                <div className="sub">usual: {describeAmount(f.food, f.amount)}</div>
-              </div>
-              <SourceTag dataType={f.food.dataType} source={f.food.source} />
-            </button>
-          ))}
         </div>
       ) : (
-        <div>
-          <div className="section-title">
-            <h2>My foods</h2>
-            <span className="tiny muted num">{foods.length}</span>
+        <>
+          <div className="filter-row" style={{ marginBottom: 4 }}>
+            {filters.map(([k, l, n]) => (
+              <button key={k} className={`chip ${filter === k ? "on" : ""}`} aria-label={l} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                {l}
+                {k !== "all" && <span className="count num">{n}</span>}
+              </button>
+            ))}
           </div>
-          {foods.length === 0 && (
-            <div className="empty">
-              {filter === "all"
-                ? "Nothing saved yet. Meal prep: weigh each raw ingredient once and every container gets exact macros."
-                : "Nothing here yet."}
+
+          {/* ---- meal prep ---- */}
+          {show("prep") && (preps.length > 0 || filter === "prep") && (
+            <div>
+              <div className="section-title">
+                <h2>Meal prep</h2>
+                <button className="btn xs ghost muted" onClick={() => setBatch({ kind: "prep" })}>
+                  <Plus /> New batch
+                </button>
+              </div>
+              {preps.length === 0 && (
+                <EmptyCard Icon={Package} title="No batches yet" action={<button className="btn sm soft" onClick={() => setBatch({ kind: "prep" })}><Plus /> Start a batch</button>}>
+                  Weigh each raw ingredient once. zyphcalc splits the pot into containers and tracks how many are left.
+                </EmptyCard>
+              )}
+              {preps.map((f) => {
+                const st = batchStats(f, data.entries);
+                const leftN = Math.max(0, st.remainingContainers);
+                const gone = leftN <= 0.05;
+                return (
+                  <div key={f.id} {...rowProps(() => setBatch({ food: f, kind: "prep" }))} className={`food-row prep ${gone ? "gone" : ""}`}>
+                    <div className="icon-tile sm">
+                      <Package />
+                    </div>
+                    <div className="grow">
+                      <div className="title">{f.name}</div>
+                      <div className="sub num">
+                        {gone
+                          ? "All eaten — make a fresh batch"
+                          : `${r1(leftN)} of ${st.containers} left${st.remainingGrams != null ? ` · ${fmt(r0(st.remainingGrams))} g` : ""}`}
+                      </div>
+                      {st.containers <= 14 ? (
+                        <div className="pips" aria-hidden>
+                          {Array.from({ length: st.containers }, (_, i) => (
+                            <i key={i} className={i < Math.round(leftN) ? "on" : ""} />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="mt-sm">
+                          <Bar thin value={leftN / st.containers} color="var(--teal)" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="kc num">
+                      <b>{fmt(r0(st.perContainer.kcal))}</b>
+                      <span>kcal each</span>
+                    </div>
+                    {logBtn(f, { mode: "serving", qty: 1 })}
+                  </div>
+                );
+              })}
             </div>
           )}
-          {foods.map((f) => {
-            const isBatch = f.source === "batch";
-            const st = isBatch && f.kind !== "recipe" ? batchStats(f, data.entries) : null;
-            return (
-              <button
-                key={f.id}
-                className="food-row"
-                onClick={() => (isBatch ? setBatch({ food: f, kind: f.kind === "recipe" ? "recipe" : "prep" }) : setLabel(f))}
-              >
-                <div className="icon-tile sm">{isBatch ? f.kind === "recipe" ? <BookOpen /> : <Package /> : <UtensilsCrossed />}</div>
-                <div className="grow">
-                  <div className="title">{f.name}</div>
-                  <div className="sub">
-                    per {f.perServing ? f.servingLabel : `100 ${foodBasis(f)}`} · <MacroLine m={(f.perServing ?? f.per100g)!} />
-                  </div>
-                  {st && (
-                    <div className="tiny mt-sm" style={{ color: st.remainingContainers > 0.05 ? "var(--teal)" : "var(--muted)" }}>
-                      {st.remainingContainers > 0.05
-                        ? `${r1(st.remainingContainers)} of ${st.containers} left${st.remainingGrams != null ? ` · ${fmt(r0(st.remainingGrams))} g` : ""}`
-                        : "All eaten — make a fresh batch"}
+
+          {/* ---- favorites ---- */}
+          {show("fav") && (data.favorites.length > 0 || filter === "fav") && (
+            <div>
+              <div className="section-title">
+                <h2>Favorites</h2>
+                <span className="tiny muted">tap to change the usual amount</span>
+              </div>
+              {data.favorites.length === 0 && (
+                <EmptyCard Icon={Star} title="No favorites yet" action={<button className="btn sm soft" onClick={() => setFind("search")}><Search /> Find a food</button>}>
+                  Tap ☆ on any food while logging. Favorites sit in Quick add on the Log screen with your usual amount.
+                </EmptyCard>
+              )}
+              {data.favorites.map((f) => {
+                const r = resolveAmount(f.food, f.amount);
+                return (
+                  <div key={f.id} {...rowProps(() => setFavEdit(f.id))}>
+                    <div className="icon-tile sm" style={{ color: "var(--amber)" }}>
+                      <Star fill="currentColor" />
                     </div>
-                  )}
+                    <div className="grow">
+                      <div className="title">{f.food.name}</div>
+                      <div className="sub">usual: {describeAmount(f.food, f.amount)}</div>
+                    </div>
+                    {r.ok && (
+                      <div className="kc num">
+                        <b>{fmt(r0(r.macros.kcal))}</b>
+                        <span>kcal</span>
+                      </div>
+                    )}
+                    {logBtn(f.food, f.amount)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* ---- recipes ---- */}
+          {show("recipe") && (recipes.length > 0 || filter === "recipe") && (
+            <div>
+              <div className="section-title">
+                <h2>Recipes</h2>
+                <button className="btn xs ghost muted" onClick={() => setBatch({ kind: "recipe" })}>
+                  <Plus /> New recipe
+                </button>
+              </div>
+              {recipes.length === 0 && (
+                <EmptyCard Icon={BookOpen} title="No recipes yet" action={<button className="btn sm soft" onClick={() => setBatch({ kind: "recipe" })}><Plus /> Add a recipe</button>}>
+                  For meals you cook the same way each time. Add the ingredients once and log it by the serving.
+                </EmptyCard>
+              )}
+              {recipes.map(savedRow)}
+            </div>
+          )}
+
+          {/* ---- custom foods ---- */}
+          {show("custom") && (customs.length > 0 || filter === "custom") && (
+            <div>
+              <div className="section-title">
+                <h2>Custom foods</h2>
+                <button className="btn xs ghost muted" onClick={() => setLabel("new")}>
+                  <Plus /> New food
+                </button>
+              </div>
+              {customs.length === 0 && (
+                <EmptyCard Icon={Tag} title="No custom foods yet" action={<button className="btn sm soft" onClick={() => setLabel("new")}><Plus /> Add from a label</button>}>
+                  For anything USDA doesn&apos;t have. Copy the nutrition label once, then log it by weight or by serving.
+                </EmptyCard>
+              )}
+              {customs.map(savedRow)}
+            </div>
+          )}
+
+          {/* ---- recently logged ---- */}
+          {filter === "all" && hist.length > 0 && (
+            <div>
+              <div className="section-title">
+                <h2>Recently logged</h2>
+                <button className="btn xs ghost muted" onClick={() => setHistory(true)}>
+                  <History /> Full history
+                </button>
+              </div>
+              {hist.slice(0, 5).map((h) => (
+                <div key={h.food.id} {...rowProps(() => setLog({ food: h.food, amount: h.lastEntry.amount }))}>
+                  <div className="icon-tile sm">
+                    <Clock />
+                  </div>
+                  <div className="grow">
+                    <div className="title">{h.food.name}</div>
+                    <div className="sub num">
+                      {h.count}× · last {parseDate(h.lastDate).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · {describeAmount(h.food, h.lastEntry.amount)}
+                    </div>
+                  </div>
+                  <div className="kc num">
+                    <b>{fmt(r0(h.lastEntry.macros.kcal))}</b>
+                    <span>kcal</span>
+                  </div>
+                  {logBtn(h.food, h.lastEntry.amount)}
                 </div>
-                <div className="kc num">
-                  <b>{fmt(r0((f.perServing ?? f.per100g)!.kcal))}</b>
-                  <span>kcal</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {label && (
@@ -167,6 +386,8 @@ export function Foods() {
 
       {history && <HistorySheet onClose={() => setHistory(false)} />}
 
+      {log && <LogSheet food={log.food} initial={log.amount} onClose={() => setLog(null)} />}
+
       {fav && (
         <Sheet tall title="Favorite" onClose={() => setFavEdit(null)}>
           <AmountEditor
@@ -188,16 +409,16 @@ export function Foods() {
         </Sheet>
       )}
 
-      {scan && (
+      {find && (
         <AddFlow
-          title="Scan barcode"
+          title={find === "scan" ? "Scan barcode" : "Search foods"}
           submitLabel={`Add to ${MEAL_LABEL[mealForNow()]}`}
-          startScan
-          onClose={() => setScan(false)}
+          startScan={find === "scan"}
+          onClose={() => setFind(null)}
           onAdd={(food, amount, grams, macros, extra, quick) => {
             const meal = mealForNow();
             const id = addEntry(localDateStr(), meal, food, amount, grams, macros, extra);
-            if (!quick) setScan(false);
+            if (!quick) setFind(null);
             toast(`Added to today's ${MEAL_LABEL[meal]}`, { label: "Undo", run: () => dispatch({ type: "deleteEntry", id }) });
           }}
         />
