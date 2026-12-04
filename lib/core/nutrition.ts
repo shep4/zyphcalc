@@ -242,19 +242,27 @@ export type Maintenance =
       loggedDays: number;
       weighIns: number;
       windowDays: number;
+      spanDays: number;
+      lightDays: number; // logged days under 1,200 kcal — often incomplete logging
+      confidence: "preliminary" | "solid";
     }
-  | { ok: false; reason: string; loggedDays: number; weighIns: number };
+  | { ok: false; reason: string; loggedDays: number; weighIns: number; needDays: number; needWeighIns: number };
+
+export const MAINT_MIN_DAYS = 14;
+export const MAINT_MIN_WEIGHINS = 8;
+export const MAINT_MIN_SPAN = 14;
 
 /**
- * Estimated maintenance = average logged intake − (weight trend × 3500 kcal/lb).
- * Uses the last `windowDays` complete days (today excluded, since it's still being logged).
- * Weight trend is a least-squares slope, so one salty-dinner spike doesn't wreck it.
+ * Estimated maintenance = average logged intake − (weight trend × 3,500 kcal/lb).
+ * Uses the last `windowDays` complete days (today excluded, it's still being logged).
+ * Weight trend is a least-squares slope so single-day water swings don't move it much.
+ * Needs at least 2 weeks of logging and weigh-ins; "solid" once there are 3+ weeks.
  */
 export function estimateMaintenance(
   entries: LogEntry[],
   weights: WeighIn[],
   today: string,
-  windowDays = 21,
+  windowDays = 28,
 ): Maintenance {
   const end = addDays(today, -1);
   const start = addDays(today, -windowDays);
@@ -267,13 +275,15 @@ export function estimateMaintenance(
 
   const ws = weights.filter((w) => w.date >= start && w.date <= today).sort((a, b) => a.date.localeCompare(b.date));
   const weighIns = ws.length;
+  const need = { loggedDays, weighIns, needDays: MAINT_MIN_DAYS, needWeighIns: MAINT_MIN_WEIGHINS };
 
-  if (loggedDays < 10) return { ok: false, reason: `Log food on at least 10 of the last ${windowDays} days (you have ${loggedDays}).`, loggedDays, weighIns };
-  if (weighIns < 6) return { ok: false, reason: `Need at least 6 weigh-ins in the last ${windowDays} days (you have ${weighIns}).`, loggedDays, weighIns };
+  if (loggedDays < MAINT_MIN_DAYS)
+    return { ok: false, reason: `Log food on at least ${MAINT_MIN_DAYS} of the last ${windowDays} days (you have ${loggedDays}).`, ...need };
+  if (weighIns < MAINT_MIN_WEIGHINS)
+    return { ok: false, reason: `Need at least ${MAINT_MIN_WEIGHINS} weigh-ins in the last ${windowDays} days (you have ${weighIns}).`, ...need };
   const span = daysBetween(ws[0].date, ws[ws.length - 1].date);
-  if (span < 10) return { ok: false, reason: "Weigh-ins need to span at least 10 days.", loggedDays, weighIns };
+  if (span < MAINT_MIN_SPAN) return { ok: false, reason: `Weigh-ins need to span at least ${MAINT_MIN_SPAN} days (yours span ${span}).`, ...need };
 
-  // least-squares slope (lb per day)
   const xs = ws.map((w) => daysBetween(ws[0].date, w.date));
   const ys = ws.map((w) => w.lb);
   const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -286,7 +296,19 @@ export function estimateMaintenance(
   }
   const slope = den === 0 ? 0 : num / den;
 
-  const avgIntake = [...byDay.values()].reduce((a, b) => a + b, 0) / loggedDays;
+  const kcals = [...byDay.values()];
+  const avgIntake = kcals.reduce((a, b) => a + b, 0) / loggedDays;
   const tdee = avgIntake - slope * KCAL_PER_LB;
-  return { ok: true, tdee, avgIntake, lbPerWeek: slope * 7, loggedDays, weighIns, windowDays };
+  return {
+    ok: true,
+    tdee,
+    avgIntake,
+    lbPerWeek: slope * 7,
+    loggedDays,
+    weighIns,
+    windowDays,
+    spanDays: span,
+    lightDays: kcals.filter((k) => k < 1200).length,
+    confidence: loggedDays >= 21 && span >= 21 ? "solid" : "preliminary",
+  };
 }

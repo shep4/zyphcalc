@@ -1,26 +1,32 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import type { Macros } from "@/lib/types";
-import { r0, r1 } from "@/lib/nutrition";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import type { Macros } from "@/lib/core/types";
+import { r0, r1 } from "@/lib/core/nutrition";
+import { prepState } from "@/lib/core/insights";
+
+// ---------- sheet ----------
 
 export function Sheet({
   title,
   onClose,
   children,
   left,
+  right,
   tall,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   left?: ReactNode;
+  right?: ReactNode;
   tall?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
-  // iPhone: the keyboard shrinks the *visual* viewport but not the layout one, so a plain fixed
-  // bottom sheet ends up behind the keyboard. Pin the sheet to the visible area instead.
+  // iPhone: the keyboard shrinks the visual viewport but not the layout one — pin to the visible area.
   useEffect(() => {
     const vv = window.visualViewport;
     const el = ref.current;
@@ -48,30 +54,52 @@ export function Sheet({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
-  return (
+
+  // Portal to <body>: cards use backdrop-filter, which would otherwise trap a fixed overlay inside them.
+  return createPortal(
     <div ref={ref} className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`sheet ${tall ? "tall" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-grip" />
         <div className="sheet-head">
-          <div className="row">
+          <div className="row grow" style={{ minWidth: 0 }}>
             {left}
-            <h2>{title}</h2>
+            <h2 className="ellipsis">{title}</h2>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">
-            ×
+          {right}
+          <button className="iconbtn sm" onClick={onClose} aria-label="Close">
+            <X />
           </button>
         </div>
         <div className="sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-export function MacroPreview({ m, grams }: { m: Macros; grams?: number }) {
+// ---------- numbers ----------
+
+/** Parse user input; accepts "147,5" as 147.5. Empty → undefined. */
+export function num(v: string): number | undefined {
+  const t = v.trim().replace(",", ".");
+  if (t === "") return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+export function fmt(n: number, digits = 0): string {
+  return n.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
+// ---------- macros ----------
+
+export function MacroPreview({ m, grams, label }: { m: Macros; grams?: number; label?: string }) {
   return (
     <div>
+      {label && <div className="label" style={{ marginBottom: 6 }}>{label}</div>}
       <div className="preview num">
         <div>
-          <div className="v">{r0(m.kcal)}</div>
+          <div className="v">{fmt(r0(m.kcal))}</div>
           <div className="k">kcal</div>
         </div>
         <div>
@@ -87,8 +115,8 @@ export function MacroPreview({ m, grams }: { m: Macros; grams?: number }) {
           <div className="k">fat g</div>
         </div>
       </div>
-      <div className="tiny muted mt center num">
-        {grams != null ? `${r1(grams)} g · ` : ""}fiber {r1(m.fiber)} g · sugar {r1(m.sugar)} g · sodium {r0(m.sodium)} mg
+      <div className="tiny muted mt-sm center num">
+        {grams != null ? `${r1(grams)} g · ` : ""}fiber {r1(m.fiber)} g · sugar {r1(m.sugar)} g · sodium {fmt(r0(m.sodium))} mg
       </div>
     </div>
   );
@@ -96,25 +124,138 @@ export function MacroPreview({ m, grams }: { m: Macros; grams?: number }) {
 
 export function MacroLine({ m }: { m: Macros }) {
   return (
-    <span className="small num">
+    <span className="tiny num">
       <span className="p">P {r0(m.protein)}</span> · <span className="c">C {r0(m.carbs)}</span> · <span className="f">F {r0(m.fat)}</span>
     </span>
   );
 }
 
-export function sourceTag(dataType?: string, source?: string) {
+export function SourceTag({ dataType, source }: { dataType?: string; source?: string }) {
   if (source === "batch") return <span className="tag pu">batch</span>;
   if (source === "custom") return <span className="tag pu">mine</span>;
   if (!dataType) return null;
   if (dataType === "Branded") return <span className="tag b">branded</span>;
-  if (dataType === "Survey (FNDDS)") return <span className="tag g">USDA survey</span>;
-  if (dataType === "SR Legacy") return <span className="tag g">USDA SR</span>;
-  if (dataType === "Foundation") return <span className="tag g">USDA foundation</span>;
-  return <span className="tag">{dataType}</span>;
+  return <span className="tag g">USDA</span>;
 }
 
-export function num(v: string): number | undefined {
-  if (v.trim() === "") return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
+export function PrepTag({ name }: { name: string }) {
+  const s = prepState(name);
+  if (!s) return null;
+  return <span className={`tag ${s}`}>{s}</span>;
+}
+
+// ---------- progress ----------
+
+export function Ring({
+  value,
+  size = 112,
+  stroke = 11,
+  children,
+  over,
+}: {
+  value: number; // 0..1+
+  size?: number;
+  stroke?: number;
+  children?: ReactNode;
+  over?: boolean;
+}) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(1, value));
+  const id = useRef(`rg${Math.random().toString(36).slice(2, 8)}`).current;
+  return (
+    <div className="ring-wrap" style={{ width: size, height: size }}>
+      <svg width={size} height={size} aria-hidden>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#2dd4bf" />
+            <stop offset="0.5" stopColor="#60a5fa" />
+            <stop offset="1" stopColor="#a78bfa" />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={over ? "#f87171" : `url(#${id})`}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - v)}
+        />
+      </svg>
+      <div className="ring-center">{children}</div>
+    </div>
+  );
+}
+
+export function Bar({ value, color, thin, over }: { value: number; color?: string; thin?: boolean; over?: boolean }) {
+  return (
+    <div className={`bar ${thin ? "thin" : ""} ${color ? "" : "brand"} ${over ? "over" : ""}`}>
+      <div style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%`, background: color }} />
+    </div>
+  );
+}
+
+// ---------- toast ----------
+
+type ToastMsg = { id: number; text: string; action?: { label: string; run: () => void } };
+const ToastCtx = createContext<(text: string, action?: ToastMsg["action"]) => void>(() => {});
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [msg, setMsg] = useState<ToastMsg | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback((text: string, action?: ToastMsg["action"]) => {
+    if (timer.current) clearTimeout(timer.current);
+    setMsg({ id: Date.now(), text, action });
+    timer.current = setTimeout(() => setMsg(null), action ? 5000 : 2600);
+  }, []);
+  return (
+    <ToastCtx.Provider value={show}>
+      {children}
+      {msg && (
+        <div className="toast" key={msg.id} role="status">
+          <span className="grow">{msg.text}</span>
+          {msg.action && (
+            <button
+              className="btn xs soft"
+              onClick={() => {
+                msg.action!.run();
+                setMsg(null);
+              }}
+            >
+              {msg.action.label}
+            </button>
+          )}
+        </div>
+      )}
+    </ToastCtx.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastCtx);
+
+// ---------- misc ----------
+
+export function Stat({ label, value, sub, cls }: { label: string; value: ReactNode; sub?: ReactNode; cls?: string }) {
+  return (
+    <div className="subcard">
+      <div className="label">{label}</div>
+      <div className={`kpi num ${cls ?? ""}`} style={{ marginTop: 4 }}>
+        {value}
+      </div>
+      {sub && <div className="tiny muted mt-sm">{sub}</div>}
+    </div>
+  );
+}
+
+/** Meal suggested by time of day. */
+export function mealForNow(d = new Date()): "breakfast" | "lunch" | "dinner" | "snacks" {
+  const h = d.getHours() + d.getMinutes() / 60;
+  if (h < 11) return "breakfast";
+  if (h < 16.5) return "lunch";
+  if (h < 21.5) return "dinner";
+  return "snacks";
 }

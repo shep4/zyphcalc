@@ -1,45 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { localDateStr } from "@/lib/nutrition";
-import { StoreProvider, useStore } from "@/lib/store";
+import { House, Target, TrendingUp, UtensilsCrossed } from "lucide-react";
+import { localDateStr } from "@/lib/core/nutrition";
+import { StoreProvider, useStore } from "@/lib/data/store";
 import { Foods } from "./Foods";
+import { Onboarding } from "./Onboarding";
 import { Settings } from "./Settings";
 import { Today } from "./Today";
+import { ToastProvider } from "./ui";
 import { Weight } from "./Weight";
 
 type View = "today" | "foods" | "weight" | "settings";
-
-const ICONS: Record<View, React.ReactNode> = {
-  today: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4" width="18" height="17" rx="3" />
-      <path d="M8 2v4M16 2v4M3 10h18" />
-    </svg>
-  ),
-  foods: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="8" width="18" height="12" rx="3" />
-      <path d="M7 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M3 13h18" />
-    </svg>
-  ),
-  weight: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 17l5-5 4 3 8-8" />
-      <path d="M15 7h5v5" />
-    </svg>
-  ),
-  settings: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
-      <circle cx="16" cy="6" r="2" />
-      <circle cx="10" cy="12" r="2" />
-      <circle cx="18" cy="18" r="2" />
-    </svg>
-  ),
-};
-
-const LABELS: Record<View, string> = { today: "Log", foods: "Foods", weight: "Weight", settings: "Targets" };
+const NAV: { v: View; label: string; Icon: typeof House }[] = [
+  { v: "today", label: "Log", Icon: House },
+  { v: "foods", label: "Foods", Icon: UtensilsCrossed },
+  { v: "weight", label: "Weight", Icon: TrendingUp },
+  { v: "settings", label: "Targets", Icon: Target },
+];
 
 function StatusDot() {
   const { save, sync } = useStore();
@@ -52,30 +30,35 @@ function StatusDot() {
     if (sync.status === "syncing") {
       color = "var(--blue)";
       text = "Syncing";
-    } else if (sync.status === "ok") {
-      text = "Synced";
+    } else if (sync.status === "ok") text = "Synced";
+    else if (sync.status === "update") {
+      color = "var(--amber)";
+      text = "Update app";
     } else if (sync.status === "error" || sync.status === "unavailable") {
       color = "var(--purple)";
       text = "Saved · offline";
     }
-  } else {
-    text = "Saved";
   }
   return (
-    <div className="row small" style={{ gap: 6, color: "var(--muted)", whiteSpace: "nowrap" }} title={save.error || sync.error || ""}>
-      <span style={{ width: 8, height: 8, borderRadius: 99, background: color, display: "inline-block" }} />
+    <div className="row small" style={{ gap: 7, color: "var(--muted)", whiteSpace: "nowrap" }} title={save.error || sync.error || ""}>
+      <span style={{ width: 8, height: 8, borderRadius: 99, background: color, display: "inline-block", boxShadow: `0 0 10px ${color}` }} />
       {text}
     </div>
   );
 }
 
+function greeting(name: string) {
+  const h = new Date().getHours();
+  const part = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return name ? `${part}, ${name.split(" ")[0]}` : part;
+}
+
 function Inner() {
-  const { ready, save } = useStore();
+  const { ready, save, data, sync } = useStore();
   const [view, setView] = useState<View>("today");
   const [date, setDate] = useState(() => localDateStr());
 
-  // If the app sits open past midnight while showing "today", follow the new day
-  // so morning entries don't land on yesterday.
+  // If the app sits open past midnight while showing "today", follow the new day.
   const lastToday = useRef(localDateStr());
   useEffect(() => {
     const check = () => {
@@ -96,35 +79,46 @@ function Inner() {
     };
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [view]);
+
+  const needsOnboarding = ready && !data.profile.onboarded;
+
   return (
     <>
-      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
-        <defs>
-          <linearGradient id="brandStroke" x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0" stopColor="#34d399" />
-            <stop offset="0.5" stopColor="#60a5fa" />
-            <stop offset="1" stopColor="#a78bfa" />
-          </linearGradient>
-        </defs>
-      </svg>
       <div className="shell">
         <header className="topbar">
           <div className="logo">
             <div className="logo-mark">Z</div>
-            <span className="logo-text">zyphcalc</span>
+            <div className="col" style={{ gap: 0 }}>
+              <span className="logo-text">zyphcalc</span>
+              {ready && !needsOnboarding && view === "today" && (
+                <span className="tiny muted" style={{ fontWeight: 600, letterSpacing: 0, marginTop: -2 }}>
+                  {greeting(data.profile.name)}
+                </span>
+              )}
+            </div>
           </div>
           {ready && <StatusDot />}
         </header>
         {ready && !save.ok && (
-          <div className="note" style={{ borderColor: "rgba(248,113,113,.5)", color: "var(--text)", marginBottom: 12 }}>
-            <b style={{ color: "var(--red)" }}>Entries aren&apos;t being saved on this device.</b> {save.error ? `(${save.error}) ` : ""}
+          <div className="note danger" style={{ marginBottom: 12 }}>
+            <b className="bad">Entries aren&apos;t being saved on this device.</b> {save.error ? `(${save.error}) ` : ""}
             Private Browsing or full storage can cause this. Open zyphcalc in a normal Safari tab or from the home-screen app.
           </div>
         )}
+        {ready && sync.status === "update" && (
+          <div className="note est" style={{ marginBottom: 12 }}>
+            A newer version of zyphcalc is available. Close the app completely and reopen it to keep syncing.
+          </div>
+        )}
         {!ready ? (
-          <div className="center muted" style={{ padding: 40 }}>
+          <div className="center muted" style={{ padding: 60 }}>
             <span className="spinner" />
           </div>
+        ) : needsOnboarding ? (
+          <Onboarding />
         ) : view === "today" ? (
           <Today date={date} setDate={setDate} />
         ) : view === "foods" ? (
@@ -135,16 +129,16 @@ function Inner() {
           <Settings />
         )}
       </div>
-      <nav className="nav">
-        <div className="nav-inner">
-          {(Object.keys(LABELS) as View[]).map((v) => (
-            <button key={v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
-              {ICONS[v]}
-              {LABELS[v]}
+      {ready && !needsOnboarding && (
+        <nav className="nav" aria-label="Main">
+          {NAV.map(({ v, label, Icon }) => (
+            <button key={v} className={view === v ? "on" : ""} onClick={() => setView(v)} aria-current={view === v ? "page" : undefined}>
+              <Icon />
+              {label}
             </button>
           ))}
-        </div>
-      </nav>
+        </nav>
+      )}
     </>
   );
 }
@@ -152,7 +146,9 @@ function Inner() {
 export function App() {
   return (
     <StoreProvider>
-      <Inner />
+      <ToastProvider>
+        <Inner />
+      </ToastProvider>
     </StoreProvider>
   );
 }

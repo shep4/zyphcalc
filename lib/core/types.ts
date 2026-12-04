@@ -25,8 +25,10 @@ export type Food = {
   servingGrams?: number; // grams in one serving, if known
   portions: Portion[]; // household measures from USDA, each with a gram weight
   ingredients?: BatchIngredient[]; // for batches
-  containers?: number;
-  cookedWeight?: number;
+  containers?: number; // batches: number of containers / servings
+  cookedWeight?: number; // batches: total cooked weight in grams
+  kind?: "prep" | "recipe"; // batches: meal-prep batch or saved recipe
+  madeAt?: number; // batches: when this batch was cooked (for "remaining" tracking)
   updatedAt?: number;
 };
 
@@ -54,6 +56,9 @@ export const MEAL_LABEL: Record<Meal, string> = {
   snacks: "Snacks",
 };
 
+/** Where a record came from — lets future imports (Apple Health, CSV) dedupe against manual entries. */
+export type RecordSource = "manual" | "healthkit" | "import";
+
 export type LogEntry = {
   id: string;
   date: string; // YYYY-MM-DD local
@@ -64,24 +69,51 @@ export type LogEntry = {
   macros: Macros;
   createdAt: number;
   updatedAt?: number;
+  source?: RecordSource;
+  externalId?: string;
 };
 
-export type WeighIn = { date: string; lb: number; updatedAt?: number };
+/** Canonical storage units are US (lb, fl oz, g); display converts per the profile's unit choice. */
+export type WeighIn = { date: string; lb: number; updatedAt?: number; source?: RecordSource; externalId?: string };
+
+/** A food pinned for one-tap logging, with the amount you usually have. */
+export type Favorite = { id: string; food: Food; amount: Amount; meal?: Meal; updatedAt?: number };
+
+/** Water for one day, in fluid ounces. */
+export type WaterDay = { date: string; oz: number; updatedAt?: number; source?: RecordSource };
+
+export type Profile = {
+  name: string;
+  weightUnit: "lb" | "kg";
+  waterUnit: "oz" | "ml";
+  onboarded: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+};
 
 export type Settings = {
   kcal: number;
   protein: number;
   fat: number;
   carbs: number | null; // null = auto (fill remaining calories)
+  fiber?: number; // g
+  water?: number; // fl oz
+  goalWeight?: number | null; // lb
+  startWeight?: number | null; // lb; null = first weigh-in
   updatedAt?: number;
 };
 
+export const SCHEMA_VERSION = 2;
+
 export type AppData = {
-  version: 1;
+  version: 2;
+  profile: Profile;
   entries: LogEntry[];
   customFoods: Food[];
   weights: WeighIn[];
   settings: Settings;
-  /** Tombstones for deletions so they survive merges across tabs/devices: "e:<id>", "f:<id>", "w:<date>" → deletedAt */
+  favorites: Favorite[];
+  water: WaterDay[];
+  /** Tombstones for deletions so they survive merges across tabs/devices: "e:<id>", "f:<id>", "w:<date>", "fav:<id>" → deletedAt */
   deleted: Record<string, number>;
 };

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import type { Food, Macros } from "@/lib/types";
-import { atwaterKcal, foodFromLabel, r0, r1 } from "@/lib/nutrition";
-import { uid } from "@/lib/store";
+import type { Food, Macros } from "@/lib/core/types";
+import { atwaterKcal, foodFromLabel, r0, r1 } from "@/lib/core/nutrition";
+import { uid } from "@/lib/data/store";
 import { num } from "./ui";
 
 type Basis = "serving" | "100g";

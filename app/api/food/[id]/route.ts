@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { normalizeFood } from "@/lib/fdc";
-import { fdcFood, UsdaError } from "@/lib/usda";
+import { normalizeFood } from "@/lib/core/fdc";
+import { fdcFood, UsdaError } from "@/lib/server/usda";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFood, per100gFromNutrients, searchHit } from "../lib/fdc.ts";
+import { normalizeFood, per100gFromNutrients, searchHit } from "../lib/core/fdc.ts";
 import {
   addDays,
   buildBatch,
@@ -10,7 +10,7 @@ import {
   modeOptions,
   resolveAmount,
   resolveTargets,
-} from "../lib/nutrition.ts";
+} from "../lib/core/nutrition.ts";
 
 const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`);
 

@@ -1,25 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import type { Amount, Food, Macros } from "@/lib/types";
-import { defaultAmount } from "@/lib/nutrition";
+import { ChevronLeft } from "lucide-react";
+import type { Amount, Food, Macros } from "@/lib/core/types";
+import { defaultAmount } from "@/lib/core/nutrition";
 import { AmountEditor } from "./AmountEditor";
 import { FoodPicker } from "./FoodPicker";
 import { Sheet } from "./ui";
 
-/** Pick a food (USDA / recent / mine / quick), then choose how much. */
+/** Pick a food (USDA / recent / saved / custom / barcode), then choose how much. */
 export function AddFlow({
   title,
   submitLabel,
   onClose,
   onAdd,
   allowQuick = true,
+  startScan = false,
 }: {
   title: string;
   submitLabel: string;
   onClose: () => void;
   onAdd: (food: Food, amount: Amount, grams: number | undefined, macros: Macros) => void;
   allowQuick?: boolean;
+  startScan?: boolean;
 }) {
   const [picked, setPicked] = useState<{ food: Food; amount: Amount } | null>(null);
   return (
@@ -29,8 +32,8 @@ export function AddFlow({
       onClose={onClose}
       left={
         picked ? (
-          <button className="iconbtn" onClick={() => setPicked(null)} aria-label="Back">
-            ‹
+          <button className="iconbtn sm" onClick={() => setPicked(null)} aria-label="Back">
+            <ChevronLeft />
           </button>
         ) : undefined
       }
@@ -44,7 +47,11 @@ export function AddFlow({
           onSubmit={(amount, grams, macros) => onAdd(picked.food, amount, grams, macros)}
         />
       ) : (
-        <FoodPicker allowQuick={allowQuick} onPick={(food, amount) => setPicked({ food, amount: amount ?? defaultAmount(food) })} />
+        <FoodPicker
+          allowQuick={allowQuick}
+          startScan={startScan}
+          onPick={(food, amount) => setPicked({ food, amount: amount ?? defaultAmount(food) })}
+        />
       )}
     </Sheet>
   );

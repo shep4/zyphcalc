@@ -1,20 +1,20 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { Amount, AppData, Food, LogEntry, Meal, Settings } from "./types";
-import { DEFAULT_SETTINGS, emptyData, mergeData, normalizeData, sameData, stripFood } from "./merge";
+import type { Amount, AppData, Favorite, Food, LogEntry, Meal, Profile, Settings } from "../core/types";
+import { DEFAULT_SETTINGS, emptyData, mergeData, normalizeData, restoreMissing, sameData, stripFood } from "../core/merge";
+import { localDateStr } from "../core/nutrition";
+import { getSyncCode, parkUnreadable, readLocal, setSyncCode as storeSyncCode, snapshotDaily, wipeLocal, writeLocal } from "./localStore";
+import { deleteCloud, syncCloud } from "./cloud";
 
 export { DEFAULT_SETTINGS };
-
-const KEY = "zyphcalc:v1";
-const SYNC_KEY = "zyphcalc:sync";
 
 export function uid(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-type Action =
+export type Action =
   | { type: "load"; data: AppData }
   | { type: "merge"; data: AppData }
   | { type: "addEntry"; entry: LogEntry }
@@ -24,7 +24,12 @@ type Action =
   | { type: "saveFood"; food: Food }
   | { type: "deleteFood"; id: string }
   | { type: "setWeight"; date: string; lb: number | null }
-  | { type: "setSettings"; settings: Settings };
+  | { type: "setSettings"; settings: Partial<Settings> }
+  | { type: "setProfile"; profile: Partial<Profile> }
+  | { type: "toggleFavorite"; fav: Favorite }
+  | { type: "setFavorite"; fav: Favorite }
+  | { type: "addWater"; date: string; oz: number }
+  | { type: "setWater"; date: string; oz: number };
 
 function reducer(s: AppData, a: Action): AppData {
   const now = Date.now();
@@ -36,7 +41,7 @@ function reducer(s: AppData, a: Action): AppData {
       return sameData(m, s) ? s : m;
     }
     case "addEntry":
-      return { ...s, entries: [...s.entries, { ...a.entry, food: stripFood(a.entry.food), updatedAt: now }] };
+      return { ...s, entries: [...s.entries, { source: "manual", ...a.entry, food: stripFood(a.entry.food), updatedAt: now }] };
     case "updateEntry":
       return { ...s, entries: s.entries.map((e) => (e.id === a.entry.id ? { ...a.entry, updatedAt: now } : e)) };
     case "deleteEntry":
@@ -56,19 +61,46 @@ function reducer(s: AppData, a: Action): AppData {
       };
     }
     case "deleteFood":
-      return { ...s, customFoods: s.customFoods.filter((f) => f.id !== a.id), deleted: { ...s.deleted, [`f:${a.id}`]: now } };
+      return {
+        ...s,
+        customFoods: s.customFoods.filter((f) => f.id !== a.id),
+        favorites: s.favorites.filter((f) => f.id !== a.id),
+        deleted: { ...s.deleted, [`f:${a.id}`]: now, ...(s.favorites.some((f) => f.id === a.id) ? { [`fav:${a.id}`]: now } : {}) },
+      };
     case "setWeight": {
       const rest = s.weights.filter((w) => w.date !== a.date);
       if (a.lb == null) return { ...s, weights: rest, deleted: { ...s.deleted, [`w:${a.date}`]: now } };
-      const weights = [...rest, { date: a.date, lb: a.lb, updatedAt: now }].sort((x, y) => x.date.localeCompare(y.date));
+      const weights = [...rest, { date: a.date, lb: a.lb, updatedAt: now, source: "manual" as const }].sort((x, y) =>
+        x.date.localeCompare(y.date),
+      );
       return { ...s, weights };
     }
     case "setSettings":
-      return { ...s, settings: { ...a.settings, updatedAt: now } };
+      return { ...s, settings: { ...s.settings, ...a.settings, updatedAt: now } };
+    case "setProfile":
+      return { ...s, profile: { ...s.profile, ...a.profile, createdAt: s.profile.createdAt ?? now, updatedAt: now } };
+    case "toggleFavorite": {
+      const exists = s.favorites.some((f) => f.id === a.fav.id);
+      if (exists)
+        return { ...s, favorites: s.favorites.filter((f) => f.id !== a.fav.id), deleted: { ...s.deleted, [`fav:${a.fav.id}`]: now } };
+      return { ...s, favorites: [{ ...a.fav, food: stripFood(a.fav.food), updatedAt: now }, ...s.favorites] };
+    }
+    case "setFavorite":
+      return {
+        ...s,
+        favorites: s.favorites.map((f) => (f.id === a.fav.id ? { ...a.fav, food: stripFood(a.fav.food), updatedAt: now } : f)),
+      };
+    case "addWater":
+    case "setWater": {
+      const cur = s.water.find((w) => w.date === a.date)?.oz ?? 0;
+      const oz = Math.max(0, Math.round((a.type === "addWater" ? cur + a.oz : a.oz) * 10) / 10);
+      const rest = s.water.filter((w) => w.date !== a.date);
+      return { ...s, water: [...rest, { date: a.date, oz, updatedAt: now }].sort((x, y) => x.date.localeCompare(y.date)) };
+    }
   }
 }
 
-/** Kept for import: parse a backup file. */
+/** Kept for import: parse a backup file (any schema version). */
 export function validateData(raw: unknown): AppData | null {
   return normalizeData(raw);
 }
@@ -76,7 +108,7 @@ export function validateData(raw: unknown): AppData | null {
 export type SaveState = { ok: boolean; at?: number; error?: string };
 export type SyncState = {
   code: string | null;
-  status: "off" | "syncing" | "ok" | "error" | "unavailable";
+  status: "off" | "syncing" | "ok" | "error" | "unavailable" | "update";
   at?: number;
   error?: string;
 };
@@ -85,25 +117,16 @@ type Store = {
   data: AppData;
   ready: boolean;
   dispatch: (a: Action) => void;
-  addEntry: (date: string, meal: Meal, food: Food, amount: Amount, grams: number | undefined, macros: LogEntry["macros"]) => void;
+  addEntry: (date: string, meal: Meal, food: Food, amount: Amount, grams: number | undefined, macros: LogEntry["macros"]) => string;
   save: SaveState;
   sync: SyncState;
   syncNow: () => Promise<void>;
   setSyncCode: (code: string | null) => void;
+  restoreFrom: (backup: AppData) => number;
+  deleteEverything: (alsoCloud: boolean) => Promise<{ ok: boolean; error?: string }>;
 };
 
 const Ctx = createContext<Store | null>(null);
-
-function readDisk(): { data: AppData | null; corrupt: boolean } {
-  const raw = localStorage.getItem(KEY);
-  if (!raw) return { data: null, corrupt: false };
-  try {
-    const d = normalizeData(JSON.parse(raw));
-    return { data: d, corrupt: !d };
-  } catch {
-    return { data: null, corrupt: true };
-  }
-}
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, dispatch] = useReducer(reducer, undefined, emptyData);
@@ -112,43 +135,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sync, setSync] = useState<SyncState>({ code: null, status: "off" });
   const dataRef = useRef(data);
   dataRef.current = data;
+  const wiping = useRef(false);
 
-  // ---- load ----
+  // ---- load (any schema version is migrated by normalizeData) ----
   useEffect(() => {
     try {
-      const { data: disk, corrupt } = readDisk();
-      if (corrupt) {
-        // Never overwrite something we couldn't read — park it so it can be recovered.
-        const raw = localStorage.getItem(KEY);
-        if (raw) localStorage.setItem(`${KEY}:unreadable:${Date.now()}`, raw);
-      }
+      const { data: disk, corrupt, raw } = readLocal();
+      if (corrupt && raw) parkUnreadable(raw);
       if (disk) dispatch({ type: "load", data: disk });
-      const code = localStorage.getItem(SYNC_KEY);
+      const code = getSyncCode();
       if (code) setSync({ code, status: "syncing" });
     } catch (e) {
       setSave({ ok: false, error: e instanceof Error ? e.message : "Storage unavailable" });
     }
-    // Ask the browser not to evict our data (honored for home-screen apps / engaged sites).
     navigator.storage?.persist?.().catch(() => {});
     setReady(true);
   }, []);
 
-  // ---- save: merge with whatever is on disk first, so a stale tab can't wipe newer entries ----
+  // ---- save: merge with disk first so a stale tab can't wipe newer entries ----
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || wiping.current) return;
     try {
       let toWrite = data;
-      const { data: disk } = readDisk();
+      const { data: disk } = readLocal();
       if (disk) {
+        snapshotDaily(disk, localDateStr());
         const merged = mergeData(data, disk);
         if (!sameData(merged, data)) {
           dispatch({ type: "load", data: merged });
           toWrite = merged;
         }
       }
-      localStorage.setItem(KEY, JSON.stringify(toWrite));
-      const check = localStorage.getItem(KEY);
-      if (!check || check.length === 0) throw new Error("Write did not stick");
+      writeLocal(toWrite);
       setSave({ ok: true, at: Date.now() });
     } catch (e) {
       setSave({ ok: false, error: e instanceof Error ? e.message : "Couldn't save" });
@@ -160,13 +178,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     const pull = () => {
       try {
-        const { data: disk } = readDisk();
+        const { data: disk } = readLocal();
         if (disk) dispatch({ type: "merge", data: disk });
       } catch {
         /* ignore */
       }
     };
-    const onStorage = (e: StorageEvent) => e.key === KEY && pull();
+    const onStorage = (e: StorageEvent) => e.key?.startsWith("zyphcalc:v1") && pull();
     const onVis = () => document.visibilityState === "visible" && pull();
     window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", onVis);
@@ -184,35 +202,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const syncNow = useCallback(async () => {
     const code = codeRef.current;
-    if (!code || inFlight.current) return;
+    if (!code || inFlight.current || wiping.current) return;
     inFlight.current = true;
     setSync((s) => ({ ...s, status: "syncing" }));
     try {
-      const res = await fetch("/api/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, data: dataRef.current }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (res.status === 501) {
-        setSync((s) => ({ ...s, status: "unavailable", error: j.error }));
+      const r = await syncCloud(code, dataRef.current);
+      if (!r.ok) {
+        setSync((s) => ({
+          ...s,
+          status: r.unavailable ? "unavailable" : r.updateRequired ? "update" : "error",
+          error: r.error,
+        }));
         return;
       }
-      if (!res.ok) throw new Error(j.error || `Sync failed (${res.status})`);
-      const remote = normalizeData(j.data);
-      if (remote) {
-        dispatch({ type: "merge", data: remote });
-        lastSynced.current = JSON.stringify(mergeData(dataRef.current, remote));
+      if (r.data) {
+        dispatch({ type: "merge", data: r.data });
+        lastSynced.current = JSON.stringify(mergeData(dataRef.current, r.data));
       }
       setSync((s) => ({ ...s, status: "ok", at: Date.now(), error: undefined }));
-    } catch (e) {
-      setSync((s) => ({ ...s, status: "error", error: e instanceof Error ? e.message : "Sync failed" }));
     } finally {
       inFlight.current = false;
     }
   }, []);
 
-  // sync on start, shortly after every change, when the app comes back, and every 2 minutes
   useEffect(() => {
     if (!ready || !sync.code) return;
     if (JSON.stringify(data) === lastSynced.current) return;
@@ -233,13 +245,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setSyncCode = useCallback((code: string | null) => {
     try {
-      if (code) localStorage.setItem(SYNC_KEY, code);
-      else localStorage.removeItem(SYNC_KEY);
+      storeSyncCode(code);
     } catch {
       /* ignore */
     }
     lastSynced.current = "";
     setSync(code ? { code, status: "syncing" } : { code: null, status: "off" });
+  }, []);
+
+  const restoreFrom = useCallback((backup: AppData) => {
+    const r = restoreMissing(dataRef.current, backup);
+    if (r.restored) dispatch({ type: "load", data: r.data });
+    return r.restored;
+  }, []);
+
+  const deleteEverything = useCallback(async (alsoCloud: boolean) => {
+    const code = codeRef.current;
+    if (alsoCloud && code) {
+      const r = await deleteCloud(code);
+      if (!r.ok) return { ok: false, error: r.error };
+    }
+    wiping.current = true;
+    try {
+      wipeLocal();
+    } catch {
+      /* ignore */
+    }
+    lastSynced.current = "";
+    setSync({ code: null, status: "off" });
+    dispatch({ type: "load", data: emptyData() });
+    setTimeout(() => {
+      wiping.current = false;
+    }, 0);
+    return { ok: true };
   }, []);
 
   const value = useMemo<Store>(
@@ -251,13 +289,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sync,
       syncNow,
       setSyncCode,
-      addEntry: (date, meal, food, amount, grams, macros) =>
-        dispatch({
-          type: "addEntry",
-          entry: { id: uid(), date, meal, food, amount, grams, macros, createdAt: Date.now() },
-        }),
+      restoreFrom,
+      deleteEverything,
+      addEntry: (date, meal, food, amount, grams, macros) => {
+        const id = uid();
+        dispatch({ type: "addEntry", entry: { id, date, meal, food, amount, grams, macros, createdAt: Date.now() } });
+        return id;
+      },
     }),
-    [data, ready, save, sync, syncNow, setSyncCode],
+    [data, ready, save, sync, syncNow, setSyncCode, restoreFrom, deleteEverything],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -270,14 +310,14 @@ export function useStore(): Store {
 }
 
 /** Most recently logged distinct foods with the amount used last time. */
-export function recentFoods(entries: LogEntry[], limit = 25): { food: Food; amount: Amount }[] {
+export function recentFoods(entries: LogEntry[], limit = 25): { food: Food; amount: Amount; meal: Meal }[] {
   const seen = new Set<string>();
-  const out: { food: Food; amount: Amount }[] = [];
+  const out: { food: Food; amount: Amount; meal: Meal }[] = [];
   const sorted = [...entries].sort((a, b) => b.createdAt - a.createdAt);
   for (const e of sorted) {
     if (seen.has(e.food.id)) continue;
     seen.add(e.food.id);
-    out.push({ food: e.food, amount: e.amount });
+    out.push({ food: e.food, amount: e.amount, meal: e.meal });
     if (out.length >= limit) break;
   }
   return out;

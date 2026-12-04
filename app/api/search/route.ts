@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { BRANDED_TYPES, GENERIC_TYPES, searchHit, type SearchHit } from "@/lib/fdc";
-import { apiKey, fdcSearch, UsdaError } from "@/lib/usda";
+import { BRANDED_TYPES, GENERIC_TYPES, searchHit, type SearchHit } from "@/lib/core/fdc";
+import { apiKey, fdcSearch, UsdaError } from "@/lib/server/usda";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;

@@ -23,6 +23,15 @@ All data stays in your browser's local storage. Use Export and Import on the Tar
 
 Without a key, the app falls back to USDA's shared `DEMO_KEY`, which runs out of requests quickly.
 
+## Testing
+
+- `npm test` — unit tests for all calculations, migration, merge/sync rules and units (`tests/*.test.ts`).
+- `tests/e2e/qa.mjs` — full browser pass (Playwright) against a local build with mocked USDA (`mock.mjs`)
+  and mocked Upstash (`redis-mock.mjs`): onboarding, v1 migration, logging, quick add, batches, recipes,
+  weight, reports, two-device sync, restore points, export, delete, mobile + desktop layout.
+
+See ARCHITECTURE.md for how the app is structured and the path to multi-user.
+
 ## Local development
 
 ```
