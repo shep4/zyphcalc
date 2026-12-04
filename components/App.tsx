@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { House, Target, TrendingUp, UtensilsCrossed } from "lucide-react";
 import { localDateStr } from "@/lib/core/nutrition";
 import { StoreProvider, useStore } from "@/lib/data/store";
+import { Avatar } from "./Avatar";
 import { Foods } from "./Foods";
 import { Onboarding } from "./Onboarding";
 import { Settings } from "./Settings";
@@ -100,7 +101,16 @@ function Inner() {
               )}
             </div>
           </div>
-          {ready && <StatusDot />}
+          {ready && (
+            <div className="row" style={{ gap: 12 }}>
+              <StatusDot />
+              {!needsOnboarding && (
+                <button className="avatar-btn" onClick={() => setView("settings")} aria-label="Profile and targets">
+                  <Avatar size={44} ring />
+                </button>
+              )}
+            </div>
+          )}
         </header>
         {ready && !save.ok && (
           <div className="note danger" style={{ marginBottom: 12 }}>

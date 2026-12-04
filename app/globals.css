@@ -263,3 +263,10 @@ label.field > span { display: block; font-size: 12.5px; color: var(--muted); mar
 .scanner { position: relative; border-radius: var(--r); overflow: hidden; background: #000; aspect-ratio: 3 / 4; max-height: 52vh; width: 100%; }
 .scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scanner .aim { position: absolute; left: 10%; right: 10%; top: 38%; height: 24%; border: 2px solid rgba(96, 165, 250, 0.9); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); }
+
+/* avatar */
+.avatar { border-radius: 50%; background: var(--brand); flex: none; box-shadow: 0 8px 22px -10px rgba(96, 165, 250, 0.7); }
+.avatar-in { width: 100%; height: 100%; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: linear-gradient(140deg, #1d2a4d, #2a2450); color: var(--text); font-weight: 800; letter-spacing: -0.02em; }
+.avatar-in img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-btn { background: none; border: none; padding: 0; cursor: pointer; border-radius: 50%; transition: transform 0.15s var(--ease); }
+.avatar-btn:active { transform: scale(0.95); }

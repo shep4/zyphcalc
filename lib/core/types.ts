@@ -87,6 +87,7 @@ export type Profile = {
   weightUnit: "lb" | "kg";
   waterUnit: "oz" | "ml";
   onboarded: boolean;
+  avatarId?: string | null; // public id of the profile photo stored server-side
   createdAt?: number;
   updatedAt?: number;
 };

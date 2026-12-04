@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Award, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Target, Trash2, Upload, User } from "lucide-react";
+import { Award, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Target, Trash2, Upload } from "lucide-react";
 import { achievements, streak } from "@/lib/core/insights";
 import { localDateStr, r0, r1, resolveTargets } from "@/lib/core/nutrition";
 import { waterIn, waterOut, weightIn, weightOut } from "@/lib/core/units";
@@ -10,6 +10,8 @@ import { fetchRestorePoint, listRestorePoints, newSyncCode } from "@/lib/data/cl
 import { listSnapshots } from "@/lib/data/localStore";
 import { useStore, validateData } from "@/lib/data/store";
 import { Bar, fmt, num, Sheet, useToast } from "./ui";
+import { Avatar } from "./Avatar";
+import { Camera } from "lucide-react";
 
 export function Settings() {
   return (
@@ -34,22 +36,71 @@ export function Settings() {
 // ---------------------------------------------------------------------------
 
 function ProfileCard() {
-  const { data, dispatch } = useStore();
+  const { data, dispatch, photo, setPhoto, removePhoto, sync } = useStore();
   const toast = useToast();
   const p = data.profile;
   const [name, setName] = useState(p.name);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => setName(p.name), [p.name]);
+  const hasPhoto = !!(photo.dataUrl || photo.id);
   return (
     <div className="card stack">
-      <div className="row">
-        <div className="icon-tile">
-          <User />
-        </div>
+      <div className="row" style={{ gap: 18 }}>
+        <button className="avatar-btn" style={{ position: "relative" }} onClick={() => fileRef.current?.click()} aria-label="Change profile photo">
+          <Avatar size={112} ring />
+          <span
+            className="iconbtn sm"
+            style={{ position: "absolute", right: -2, bottom: -2, background: "#121a31", borderRadius: 99 }}
+            aria-hidden
+          >
+            {busy ? <span className="spinner" /> : <Camera />}
+          </span>
+        </button>
         <div className="grow">
-          <h3>Profile</h3>
-          <div className="tiny muted">Only used inside the app.</div>
+          <div className="kpi">{p.name || "Your profile"}</div>
+          <div className="tiny muted mt-sm">
+            {!hasPhoto
+              ? "Tap the photo to add one."
+              : photo.pending
+                ? sync.code
+                  ? "Photo uploading on next sync…"
+                  : "Photo saved on this device. Turn on sync to keep it in the cloud."
+                : "Photo saved to your profile in the cloud."}
+          </div>
+          <div className="row mt wrap" style={{ gap: 8 }}>
+            <button className="btn xs soft" onClick={() => fileRef.current?.click()} disabled={busy}>
+              {hasPhoto ? "Change photo" : "Add photo"}
+            </button>
+            {hasPhoto && (
+              <button
+                className="btn xs ghost"
+                onClick={async () => {
+                  await removePhoto();
+                  toast("Photo removed");
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </div>
         </div>
       </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (!f) return;
+          setBusy(true);
+          const r = await setPhoto(f);
+          setBusy(false);
+          toast(r.message);
+        }}
+      />
       <label className="field">
         <span>Name</span>
         <input
@@ -555,8 +606,9 @@ function PrivacyCard() {
           <Shield />
         </div>
         <div className="grow tiny dim" style={{ lineHeight: 1.5 }}>
-          Your log is stored on this device and, if sync is on, in one private cloud copy reachable only with your sync code. Food searches go
-          to USDA FoodData Central without any of your data. Nothing is shared or sold.
+          Your log is stored on this device and, if sync is on, in one private cloud copy reachable only with your sync code. Your profile
+          photo is stored under a random link so it can be shown on your other devices. Food searches go to USDA FoodData Central without any
+          of your data. Nothing is shared or sold.
         </div>
       </div>
     </div>

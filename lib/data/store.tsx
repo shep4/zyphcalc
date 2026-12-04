@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, emptyData, mergeData, normalizeData, restoreMissing, 
 import { localDateStr } from "../core/nutrition";
 import { getSyncCode, parkUnreadable, readLocal, setSyncCode as storeSyncCode, snapshotDaily, wipeLocal, writeLocal } from "./localStore";
 import { deleteCloud, syncCloud } from "./cloud";
+import { processImage, readLocalAvatar, removeAvatarRemote, uploadAvatar, writeLocalAvatar } from "./avatar";
 
 export { DEFAULT_SETTINGS };
 
@@ -124,6 +125,10 @@ type Store = {
   setSyncCode: (code: string | null) => void;
   restoreFrom: (backup: AppData) => number;
   deleteEverything: (alsoCloud: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /** Photo to show: local copy when it matches (or isn't uploaded yet), else the server copy id. */
+  photo: { dataUrl?: string; id?: string | null; pending: boolean };
+  setPhoto: (file: File) => Promise<{ ok: boolean; message: string }>;
+  removePhoto: () => Promise<void>;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -273,12 +278,77 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     lastSynced.current = "";
     setSync({ code: null, status: "off" });
+    setLocalPhoto(null);
     dispatch({ type: "load", data: emptyData() });
     setTimeout(() => {
       wiping.current = false;
     }, 0);
     return { ok: true };
   }, []);
+
+  // ---- profile photo ----
+  const [localPhoto, setLocalPhoto] = useState(() => (typeof window === "undefined" ? null : readLocalAvatar()));
+  const uploading = useRef(false);
+
+  const pushPhoto = useCallback(async () => {
+    const code = codeRef.current;
+    const lp = readLocalAvatar();
+    if (!code || !lp || !lp.pending || uploading.current) return;
+    uploading.current = true;
+    try {
+      const r = await uploadAvatar(code, lp.dataUrl);
+      if (r.ok) {
+        const next = { id: r.id, dataUrl: lp.dataUrl, pending: false };
+        writeLocalAvatar(next);
+        setLocalPhoto(next);
+        dispatch({ type: "setProfile", profile: { avatarId: r.id } });
+      }
+    } finally {
+      uploading.current = false;
+    }
+  }, []);
+
+  // upload a photo chosen while offline / before sync was turned on
+  useEffect(() => {
+    if (ready && sync.code && sync.status === "ok" && localPhoto?.pending) pushPhoto();
+  }, [ready, sync.code, sync.status, localPhoto, pushPhoto]);
+
+  const setPhoto = useCallback(
+    async (file: File) => {
+      let dataUrl: string;
+      try {
+        dataUrl = await processImage(file);
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : "Couldn't read that image" };
+      }
+      const lp = { id: null, dataUrl, pending: true };
+      writeLocalAvatar(lp);
+      setLocalPhoto(lp);
+      if (!codeRef.current) {
+        dispatch({ type: "setProfile", profile: { avatarId: null } });
+        return { ok: true, message: "Photo saved on this device — turn on sync to store it in the cloud" };
+      }
+      await pushPhoto();
+      const after = readLocalAvatar();
+      return after && !after.pending
+        ? { ok: true, message: "Profile photo saved" }
+        : { ok: true, message: "Photo saved here — it'll upload on the next sync" };
+    },
+    [pushPhoto],
+  );
+
+  const removePhoto = useCallback(async () => {
+    writeLocalAvatar(null);
+    setLocalPhoto(null);
+    dispatch({ type: "setProfile", profile: { avatarId: null } });
+    if (codeRef.current) await removeAvatarRemote(codeRef.current);
+  }, []);
+
+  const serverId = data.profile.avatarId ?? null;
+  const photo =
+    localPhoto && (localPhoto.pending || localPhoto.id === serverId)
+      ? { dataUrl: localPhoto.dataUrl, id: localPhoto.id, pending: localPhoto.pending }
+      : { id: serverId, pending: false };
 
   const value = useMemo<Store>(
     () => ({
@@ -291,13 +361,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSyncCode,
       restoreFrom,
       deleteEverything,
+      photo,
+      setPhoto,
+      removePhoto,
       addEntry: (date, meal, food, amount, grams, macros) => {
         const id = uid();
         dispatch({ type: "addEntry", entry: { id, date, meal, food, amount, grams, macros, createdAt: Date.now() } });
         return id;
       },
     }),
-    [data, ready, save, sync, syncNow, setSyncCode, restoreFrom, deleteEverything],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, ready, save, sync, syncNow, setSyncCode, restoreFrom, deleteEverything, photo.dataUrl, photo.id, photo.pending, setPhoto, removePhoto],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
