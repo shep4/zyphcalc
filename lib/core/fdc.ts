@@ -246,3 +246,45 @@ export function searchHit(d: Any): SearchHit | null {
 
 export const GENERIC_TYPES = ["Foundation", "SR Legacy", "Survey (FNDDS)"];
 export const BRANDED_TYPES = ["Branded"];
+
+// ---------- search ranking ----------
+
+const PREP_WORD = /\b(raw|cooked|roasted|grilled|baked|boiled|fried|steamed|braised|stewed|broiled|sauteed|rotisserie|canned|dried|frozen)\b/;
+const stem = (w: string) => w.replace(/ies$/, "y").replace(/oes$/, "o").replace(/s$/, "");
+const nameWords = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9%]+/)
+    .filter(Boolean)
+    .map(stem);
+
+/**
+ * USDA's own relevance order often leads with a derived product ("oats" → "Oat milk", "potato" → "Potato patty").
+ * Re-order one page of whole-food results so the plain food comes first: names that are made of the words typed,
+ * lead with them, and add the fewest other words. Lab-analysed entries (Foundation, SR Legacy) and — when no
+ * preparation was typed — raw entries get a small lift. Only the order changes; no values are touched.
+ */
+export function rankHits(query: string, hits: SearchHit[]): SearchHit[] {
+  const q = nameWords(query);
+  if (q.length === 0 || hits.length < 2) return hits;
+  const qSet = new Set(q);
+  const wantsPrep = PREP_WORD.test(query.toLowerCase());
+  return hits
+    .map((h, i) => {
+      const clean = h.name.replace(/\([^)]*\)?/g, " "); // ignore "(Includes foods for USDA's …)" notes
+      const segs = clean.split(",").map(nameWords).filter((s) => s.length > 0);
+      const all = segs.flat();
+      const have = new Set(all);
+      let s = (q.filter((w) => have.has(w)).length / q.length) * 4;
+      const lead = segs[0] ?? [];
+      if (lead.length > 0 && lead.every((w) => qSet.has(w))) s += 3;
+      else if (lead[0] === q[0]) s += 1;
+      s -= Math.min(2.5, all.filter((w) => !qSet.has(w)).length * 0.25);
+      if (h.dataType === "Foundation") s += 0.5;
+      else if (h.dataType === "SR Legacy") s += 0.3;
+      if (!wantsPrep && have.has("raw")) s += 0.6;
+      return { h, s: s - i * 0.04, i };
+    })
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.h);
+}

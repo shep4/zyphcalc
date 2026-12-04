@@ -153,3 +153,40 @@ test("raw / cooked wording", () => {
   assert.equal(prepState("Mustard, prepared, yellow"), null);
   assert.equal(prepState("Bananas, raw"), "raw");
 });
+
+// ---------- search ranking (names and order as returned by the live USDA API on Dec 4, 2026) ----------
+import { rankHits, type SearchHit } from "../lib/core/fdc.ts";
+
+const H = (name: string, dataType = "Survey (FNDDS)"): SearchHit => ({ fdcId: Math.abs(name.split("").reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)), name, dataType, kcal100: 100, protein100: 1, carbs100: 1, fat100: 1, per: "g" });
+const top = (q: string, list: SearchHit[], n = 1) => rankHits(q, list).slice(0, n).map((h) => h.name);
+
+test("ranking: the plain food leads, not a derived product", () => {
+  assert.deepEqual(top("oats", [H("Oat milk"), H("Oats, puffed", "Foundation"), H("Oats, raw"), H("Oil, oat", "SR Legacy"), H("Cereal, oat bunches")]), ["Oats, raw"]);
+  const potato = top("potato", [H("Potato patty"), H("Soup, potato"), H("Potato pancake"), H("Stewed potatoes"), H("Potato, NFS"), H("Bread, potato", "SR Legacy"), H("Flour, potato", "Foundation")]);
+  assert.deepEqual(potato, ["Potato, NFS"]);
+  const almond = top("almonds", [H("Almond butter"), H("Almond chicken"), H("Almond oil"), H("Almond paste"), H("Almonds, flavored"), H("Almonds, NFS"), H("Almonds, unroasted")], 3);
+  assert.ok(almond.every((n) => n.startsWith("Almonds,")), almond.join(" | "));
+});
+
+test("ranking: multi-word queries and USDA's inverted names", () => {
+  const sweet = top(
+    "sweet potato raw",
+    [H("Sweet potato leaves, raw", "SR Legacy"), H("Sweet potatoes, orange flesh, without skin, raw", "Foundation"), H("Cherries, sweet, raw", "SR Legacy"), H("Onions, sweet, raw", "SR Legacy"), H("Potatoes, raw, skin", "SR Legacy"), H("Sweet potato tots"), H("Sweet potato, raw, unprepared (Includes foods for USDA's Food Distribution Program)", "SR Legacy")],
+    2,
+  );
+  assert.ok(!sweet.includes("Sweet potato leaves, raw") && sweet.every((n) => /^Sweet potato/.test(n)), sweet.join(" | "));
+  const thigh = top("chicken thigh", [H("Chicken thigh, rotisserie, skin eaten"), H("Chicken thigh, sauteed, skin eaten"), H("Chicken, skin (drumsticks and thighs), raw", "SR Legacy"), H("Chicken, thigh, boneless, skinless, raw", "Foundation"), H("Chicken, thighs, frozen, breaded, reheated", "SR Legacy")]);
+  assert.deepEqual(thigh, ["Chicken, thigh, boneless, skinless, raw"]); // nothing typed about cooking → the raw, lab-analysed entry
+  // a typed preparation is respected: "cooked" must not be pushed below a raw entry
+  const rice = top("white rice cooked", [H("Rice, white, cooked, glutinous"), H("Rice, white, raw", "SR Legacy"), H("Rice noodles, cooked")]);
+  assert.deepEqual(rice, ["Rice, white, cooked, glutinous"]);
+});
+
+test("ranking: never drops or duplicates results, and keeps USDA's order on ties", () => {
+  const list = [H("Banana, raw"), H("Banana, ripe"), H("Banana chips"), H("Bread, banana")];
+  const out = rankHits("banana", list);
+  assert.equal(out.length, list.length);
+  assert.equal(new Set(out.map((h) => h.fdcId)).size, list.length);
+  assert.deepEqual(rankHits("", list), list);
+  assert.deepEqual(rankHits("zzz", [H("A"), H("B")]).map((h) => h.name), ["A", "B"]);
+});

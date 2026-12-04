@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { BRANDED_TYPES, GENERIC_TYPES, searchHit, type SearchHit } from "@/lib/core/fdc";
+import { BRANDED_TYPES, GENERIC_TYPES, searchHit, type SearchHit, rankHits } from "@/lib/core/fdc";
 import { apiKey, fdcSearch, UsdaError } from "@/lib/server/usda";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,15 +28,16 @@ export async function GET(req: Request) {
       total = j?.totalHits ?? results.length;
     } else if (type === "generic") {
       const j = await fdcSearch(q, GENERIC_TYPES, 25, page);
-      results = hits(j);
+      results = rankHits(q, hits(j));
       total = j?.totalHits ?? results.length;
     } else {
       // "all": whole foods first, then branded — otherwise brands bury plain "chicken breast"
       const [g, b] = await Promise.all([
-        fdcSearch(q, GENERIC_TYPES, 12, page),
-        fdcSearch(q, BRANDED_TYPES, 18, page),
+        fdcSearch(q, GENERIC_TYPES, 25, page),
+        fdcSearch(q, BRANDED_TYPES, 15, page),
       ]);
-      results = [...hits(g), ...hits(b)];
+      // whole foods are re-ordered so the plain food leads (USDA often puts a derived product first)
+      results = [...rankHits(q, hits(g)), ...hits(b)];
       total = (g?.totalHits ?? 0) + (b?.totalHits ?? 0);
     }
     return NextResponse.json({ hits: results, total, demoKey: apiKey().demo });
