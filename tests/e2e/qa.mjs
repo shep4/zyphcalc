@@ -119,6 +119,22 @@ check("quick add logs one tap; undo removes it", afterAdd === before + 1 && afte
 await p.locator(".card", { hasText: "Water" }).getByRole("button", { name: /16 oz/ }).click();
 await p.locator(".card", { hasText: "Water" }).getByRole("button", { name: /8 oz/ }).click();
 check("water adds up (24 oz)", (await p.locator(".card", { hasText: "Water" }).innerText()).includes("24"));
+{
+  const wc = p.locator(".card", { hasText: "Water" });
+  const total = async () => (await wc.innerText()).replace(/\s+/g, " ");
+  await wc.getByRole("button", { name: "+4 oz" }).click();
+  check("water: +4 oz step (28 oz)", (await total()).includes("28 /") || (await total()).includes("28 oz"), await total());
+  await wc.getByRole("button", { name: "Custom water" }).click();
+  await p.getByLabel("Water amount").fill("12");
+  await p.locator(".sheet").getByRole("button", { name: /Add 12 oz/ }).click();
+  check("water: custom amount adds 12 oz (40 oz)", (await total()).includes("40"), await total());
+  await wc.getByRole("button", { name: "Custom water" }).click();
+  await p.getByLabel("Water amount").fill("12");
+  await p.locator(".sheet").getByRole("button", { name: /Remove this amount/ }).click();
+  check("water: custom amount can be removed (28 oz)", (await total()).includes("28"), await total());
+  await wc.getByRole("button", { name: "Remove water" }).click();
+  check("water: − takes off the smallest step (24 oz)", (await total()).includes("24"), await total());
+}
 
 // ---------- 6. custom food by weight ----------
 await p.locator(".card", { hasText: "Dinner" }).getByRole("button", { name: "Add food" }).click();

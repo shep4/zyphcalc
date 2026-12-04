@@ -714,3 +714,12 @@ body { background: transparent; }
 
 /* weight: sparkline under the 7-day average */
 .hero-spark { display: block; width: 100%; height: auto; margin: 6px 0 0; overflow: visible; }
+
+/* water quick-add row: − | three steps | custom */
+.water-row { gap: 7px; }
+.water-row .btn { padding: 8px 4px; min-width: 0; white-space: nowrap; font-size: 13.5px; }
+.water-row .iconbtn.custom { border: 1px solid transparent; background: linear-gradient(175deg, #10224e, #0a1634) padding-box, var(--brand) border-box; color: #8fe6ff; }
+@media (max-width: 370px) {
+  .water-row { gap: 5px; }
+  .water-row .btn { font-size: 12.5px; padding: 8px 2px; }
+}

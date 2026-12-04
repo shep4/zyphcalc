@@ -19,6 +19,6 @@ export function waterIn(v: number, p: Pick<Profile, "waterUnit">): number {
 /** Quick-add water steps in the user's unit, expressed in oz for storage. */
 export function waterSteps(p: Pick<Profile, "waterUnit">): { label: string; oz: number }[] {
   return p.waterUnit === "ml"
-    ? [250, 500].map((ml) => ({ label: `+${ml} ml`, oz: ml / ML_PER_OZ }))
-    : [8, 16].map((oz) => ({ label: `+${oz} oz`, oz }));
+    ? [125, 250, 500].map((ml) => ({ label: `+${ml} ml`, oz: ml / ML_PER_OZ }))
+    : [4, 8, 16].map((oz) => ({ label: `+${oz} oz`, oz }));
 }

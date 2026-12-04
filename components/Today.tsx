@@ -26,13 +26,13 @@ import {
 import { MEALS, MEAL_LABEL, type LogEntry, type Meal } from "@/lib/core/types";
 import { pastMeals } from "@/lib/core/insights";
 import { addDays, describeAmount, localDateStr, parseDate, r0, resolveAmount, resolveTargets, sumMacros } from "@/lib/core/nutrition";
-import { waterOut, waterSteps } from "@/lib/core/units";
+import { waterIn, waterOut, waterSteps } from "@/lib/core/units";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
 import { WeekCard } from "./Reports";
 import { CalorieDial, useTween } from "./Dial";
-import { Bar, fmt, MacroLine, mealForNow, Sheet, useToast } from "./ui";
+import { Bar, fmt, MacroLine, mealForNow, num, Sheet, useToast } from "./ui";
 
 const MEAL_ICON: Record<Meal, typeof Sun> = { breakfast: Sunrise, lunch: Sun, dinner: Moon, snacks: Cookie };
 const MEAL_COLOR: Record<Meal, string> = { breakfast: "#fbbf24", lunch: "#38c6f8", dinner: "#a78bfa", snacks: "#34d399" };
@@ -81,6 +81,38 @@ function DateNav({ date, setDate }: { date: string; setDate: (d: string) => void
   );
 }
 
+/** Any amount of water, typed: for a bottle or glass that isn't one of the quick buttons. */
+function WaterSheet({ unit, current, onClose, onApply }: { unit: string; current: number; onClose: () => void; onApply: (amount: number) => void }) {
+  const [val, setVal] = useState("");
+  const v = num(val);
+  const ok = v != null && v > 0 && v <= (unit === "ml" ? 10000 : 340);
+  return (
+    <Sheet title="Add water" onClose={onClose}>
+      <div className="stack">
+        <label className="field">
+          <span>Amount</span>
+          <div className="suffix">
+            <input className="input num" style={{ fontSize: 22, fontWeight: 750 }} inputMode="decimal" enterKeyHint="done" autoFocus aria-label="Water amount" value={val} placeholder={unit === "ml" ? "330" : "12"} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok && onApply(v!)} />
+            <em>{unit}</em>
+          </div>
+        </label>
+        <div className="tiny muted num">
+          Today so far: {fmt(current, 0)} {unit}
+          {ok ? ` → ${fmt(current + v!, 0)} ${unit}` : ""}
+        </div>
+        <button className="btn primary lg block" disabled={!ok} onClick={() => onApply(v!)}>
+          <Plus /> Add {ok ? `${val.trim().replace(",", ".")} ${unit}` : "water"}
+        </button>
+        {current > 0 && (
+          <button className="btn ghost block" disabled={!ok} onClick={() => onApply(-Math.min(v!, current))}>
+            <Minus /> Remove this amount instead
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
 const STEPS = 10;
 
 function MacroTile({ label, color, cls, Icon, eaten, target }: { label: string; color: string; cls: string; Icon: typeof Beef; eaten: number; target: number }) {
@@ -126,6 +158,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const [editing, setEditing] = useState<LogEntry | null>(null);
   const [repeat, setRepeat] = useState<Meal | null>(null);
   const [qaMeal, setQaMeal] = useState<Meal>(() => mealForNow());
+  const [waterSheet, setWaterSheet] = useState(false);
 
   const s = data.settings;
   const t = resolveTargets(s);
@@ -305,15 +338,18 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
                 )}
               </div>
             </div>
-            <div className="row mt" style={{ gap: 8 }}>
+            <div className="row mt water-row">
               <button className="iconbtn sm" aria-label="Remove water" disabled={water <= 0} onClick={() => dispatch({ type: "addWater", date, oz: -waterSteps(p)[0].oz })}>
                 <Minus />
               </button>
               {waterSteps(p).map((st) => (
                 <button key={st.label} className="btn sm soft grow" onClick={() => dispatch({ type: "addWater", date, oz: st.oz })}>
-                  <Plus /> {st.label.replace("+", "")}
+                  {st.label}
                 </button>
               ))}
+              <button className="iconbtn sm custom" aria-label="Custom water" onClick={() => setWaterSheet(true)}>
+                <Plus />
+              </button>
             </div>
           </div>
 
@@ -446,6 +482,19 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
             ))}
           </div>
         </Sheet>
+      )}
+
+      {waterSheet && (
+        <WaterSheet
+          unit={p.waterUnit}
+          current={waterOut(water, p)}
+          onClose={() => setWaterSheet(false)}
+          onApply={(amount) => {
+            dispatch({ type: "addWater", date, oz: waterIn(amount, p) });
+            setWaterSheet(false);
+            toast(`${amount > 0 ? "Added" : "Removed"} ${fmt(Math.abs(amount), amount % 1 ? 1 : 0)} ${p.waterUnit}`, { label: "Undo", run: () => dispatch({ type: "addWater", date, oz: -waterIn(amount, p) }) });
+          }}
+        />
       )}
 
       {editing && (
