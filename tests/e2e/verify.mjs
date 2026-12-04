@@ -187,6 +187,27 @@ await p.waitForSelector(".hero-ring");
 const back = await store();
 check("backup file restores everything on a clean device", back.entries.length === after.entries.length && back.customFoods.length === 1 && back.weights.length === 2 && back.settings.kcal === bak.settings.kcal);
 
+// ---------- 8. custom food when only the weight is known: look the macros up ----------
+await nav("Log");
+await p.locator(".card", { has: p.locator("h3", { hasText: "Dinner" }) }).getByRole("button", { name: "Add food" }).click();
+await p.getByRole("button", { name: "Custom", exact: true }).click();
+check("lookup is offered, and asks for a name first", await sheet.locator(".lookup-cta").isDisabled());
+await p.getByPlaceholder("Oikos Pro yogurt").fill("Steak tenderloin");
+await sheet.locator(".lookup-cta").click();
+await sheet.locator(".lookup-row").first().waitFor();
+check("lookup searches USDA whole foods for the typed name", reqs.some((r) => /\/api\/search\?q=Steak%20tenderloin&type=generic/.test(r.url)));
+await sheet.locator(".lookup-row").first().click();
+// mock USDA answers with raw chicken: 120 kcal, 22.5 P, 0 C, 2.6 F per 100 g
+const kcalField = sheet.locator("label", { hasText: "kcal" }).locator("input");
+check("lookup fills the macros per 100 g", (await kcalField.inputValue()) === "120" && (await sheet.locator("label", { hasText: "Protein" }).locator("input").inputValue()) === "22.5" && (await flat(sheet)).includes("Macros filled in from USDA"), await kcalField.inputValue());
+await sheet.getByRole("button", { name: /Next: enter amount eaten/ }).click();
+await p.getByLabel("Amount").fill("227"); // an 8 oz steak
+card = await flat(sheet.locator(".subcard").first());
+check("then only the weight is needed: 227 g = 272 kcal, 51.1 g protein", card.startsWith("272 kcal") && card.includes("51.1"), card);
+await sheet.getByRole("button", { name: /Add to Dinner/ }).click();
+await p.waitForTimeout(400);
+check("logged under the name you typed", (await p.locator(".entry", { hasText: "Steak tenderloin" }).count()) === 1);
+
 check("no page errors", errs.length === 0, errs.join(" | "));
 await b.close();
 console.log(res.join("\n"));

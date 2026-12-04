@@ -1,12 +1,135 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Search, WifiOff } from "lucide-react";
+import type { SearchHit } from "@/lib/core/fdc";
+import { prepState } from "@/lib/core/insights";
 import type { Food, Macros } from "@/lib/core/types";
 import { atwaterKcal, densityFor, foodBasis, foodFromLabel, r0, r1 } from "@/lib/core/nutrition";
 import { uid } from "@/lib/data/store";
-import { num } from "./ui";
+import { getFood, searchFoods } from "@/lib/data/usda";
+import { num, PrepTag } from "./ui";
 
 type Basis = "serving" | "100g";
+
+type Prep = "any" | "raw" | "cooked";
+
+/**
+ * "I know what it weighs, not what's in it." Looks the typed name up in USDA's whole-food data and lets the user take
+ * one match's per-100 g values, so the only thing left to enter is the weight.
+ */
+function MacroLookup({ name, usedName, onUse }: { name: string; usedName: string | null; onUse: (hit: SearchHit) => void }) {
+  const [open, setOpen] = useState(false);
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [prep, setPrep] = useState<Prep>("any");
+  const [more, setMore] = useState(false);
+  const q = name.trim();
+
+  useEffect(() => {
+    if (!open || q.length < 3) return;
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      setErr(null);
+      setHits(null);
+      try {
+        const r = await searchFoods(q, "generic", 1, ctl.signal);
+        setHits(r.hits);
+      } catch (e) {
+        if (ctl.signal.aborted) return;
+        setErr(typeof navigator !== "undefined" && !navigator.onLine ? "offline" : e instanceof Error ? e.message : "Lookup failed");
+      }
+    }, 450);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [open, q]);
+
+  if (usedName && !open) {
+    return (
+      <div className="note ok-note">
+        <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+          <Check size={16} style={{ color: "var(--green)", flex: "none", marginTop: 2 }} />
+          <div className="grow small">
+            <b>Macros filled in from USDA</b>
+            <div className="tiny muted" style={{ marginTop: 2 }}>
+              {usedName} — per 100 g. {prepState(usedName) === "raw" ? "Weigh it raw to match." : prepState(usedName) === "cooked" ? "Weigh it cooked to match." : ""} You only need to enter the weight next.
+            </div>
+          </div>
+        </div>
+        <button className="btn xs ghost muted" style={{ marginTop: 6 }} onClick={() => setOpen(true)}>
+          Pick a different match
+        </button>
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button className="lookup-cta" disabled={q.length < 3} onClick={() => setOpen(true)}>
+        <span className="icon-tile sm">
+          <Search />
+        </span>
+        <span className="grow">
+          <span className="t">Don&apos;t know the macros?</span>
+          <span className="d">{q.length < 3 ? "Type the food's name above, then tap here." : `Look up “${q}” — you'll only need its weight.`}</span>
+        </span>
+      </button>
+    );
+  }
+
+  const shown = (hits ?? []).filter((h) => prep === "any" || prepState(h.name) === prep);
+  const list = shown.slice(0, more ? 14 : 5);
+  return (
+    <div className="lookup">
+      <div className="row between" style={{ gap: 8 }}>
+        <span className="eyebrow">USDA matches for “{q}”</span>
+        <div className="seg sm" role="radiogroup" aria-label="Weighed">
+          {(["any", "raw", "cooked"] as Prep[]).map((k) => (
+            <button key={k} className={prep === k ? "on" : ""} onClick={() => setPrep(k)}>
+              {k === "any" ? "All" : k === "raw" ? "Raw" : "Cooked"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {q.length < 3 && <div className="tiny muted mt-sm">Type at least 3 letters of the food&apos;s name.</div>}
+      {err === "offline" && (
+        <div className="tiny muted mt-sm row" style={{ gap: 6 }}>
+          <WifiOff size={14} /> Looking foods up needs a connection.
+        </div>
+      )}
+      {err && err !== "offline" && <div className="tiny warn mt-sm">{err}</div>}
+      {q.length >= 3 && !err && hits === null && <div className="tiny muted mt-sm">Searching USDA…</div>}
+      {hits !== null && shown.length === 0 && (
+        <div className="tiny muted mt-sm">
+          No {prep === "any" ? "" : `${prep} `}match. Try a plainer name — “beef tenderloin” rather than “steak tenderloin dinner”.
+        </div>
+      )}
+      {list.map((h) => (
+        <button key={h.fdcId} className="lookup-row" onClick={() => { onUse(h); setOpen(false); }}>
+          <span className="grow">
+            <span className="n">{h.name}</span>
+            <span className="m num">
+              <PrepTag name={h.name} />
+              P {r1(h.protein100)} · C {r1(h.carbs100)} · F {r1(h.fat100)}
+            </span>
+          </span>
+          <span className="k num">
+            <b>{r0(h.kcal100)}</b>
+            <span>kcal / 100 {h.per}</span>
+          </span>
+        </button>
+      ))}
+      {shown.length > 5 && !more && (
+        <button className="btn xs ghost muted block" onClick={() => setMore(true)}>
+          Show more matches
+        </button>
+      )}
+      <div className="tiny muted mt-sm">Pick the entry that matches how you weigh it: raw or cooked, and for meat the trim (lean only vs lean and fat) changes calories a lot.</div>
+    </div>
+  );
+}
 
 /**
  * Enter a food from its nutrition label. Values can be per serving (with the serving's grams)
@@ -42,6 +165,34 @@ export function CustomFoodForm({
   const [fiber, setFiber] = useState(s(src?.fiber));
   const [sugar, setSugar] = useState(s(src?.sugar));
   const [sodium, setSodium] = useState(s(src?.sodium));
+  const [usedName, setUsedName] = useState<string | null>(null);
+
+  /** Take a USDA match's values per 100 g; fibre, sugar and sodium follow when the full record arrives. */
+  function applyLookup(h: SearchHit) {
+    setBasis("100g");
+    setUnit(h.per === "ml" ? "ml" : "g");
+    setServingGrams("");
+    setServingLabel("");
+    setKcal(String(r1(h.kcal100)));
+    setP(String(r1(h.protein100)));
+    setC(String(r1(h.carbs100)));
+    setF(String(r1(h.fat100)));
+    setFiber("");
+    setSugar("");
+    setSodium("");
+    setUsedName(h.name);
+    getFood(h.fdcId)
+      .then((food) => {
+        const m = food.per100g;
+        if (!m) return;
+        setFiber(String(r1(m.fiber)));
+        setSugar(String(r1(m.sugar)));
+        setSodium(String(r0(m.sodium)));
+      })
+      .catch(() => {
+        /* the four main values are already in; the extras stay blank */
+      });
+  }
 
   const P = num(p) ?? 0;
   const C = num(c) ?? 0;
@@ -108,7 +259,7 @@ export function CustomFoodForm({
         <div className="grid2">
           <label className="field">
             <span>Food name</span>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Oikos Pro yogurt" />
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Oikos Pro yogurt" enterKeyHint="done" />
           </label>
           <label className="field">
             <span>Brand (optional)</span>
@@ -116,6 +267,8 @@ export function CustomFoodForm({
           </label>
         </div>
       </div>
+
+      {!existing && <MacroLookup name={name} usedName={usedName} onUse={applyLookup} />}
 
       <div className="form-section">
         <span className="eyebrow">Serving on the label</span>

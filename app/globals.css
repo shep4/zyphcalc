@@ -723,3 +723,20 @@ body { background: transparent; }
   .water-row { gap: 5px; }
   .water-row .btn { font-size: 12.5px; padding: 8px 2px; }
 }
+
+/* custom food: look the macros up instead of typing them */
+.lookup-cta { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 14px; border-radius: 18px; border: 1px solid transparent; background: linear-gradient(175deg, #10224e, #0a1634) padding-box, var(--brand) border-box; color: inherit; cursor: pointer; box-shadow: 0 0 22px -12px rgba(34, 211, 238, 0.9); }
+.lookup-cta:disabled { cursor: default; opacity: 0.75; box-shadow: none; background: rgba(120, 160, 255, 0.055); border-color: var(--line); }
+.lookup-cta .t { display: block; font-weight: 750; font-size: 15px; }
+.lookup-cta .d { display: block; font-size: 12.5px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
+.lookup { border: 1px solid var(--line-2); border-radius: 18px; padding: 13px 12px 12px; background: rgba(120, 160, 255, 0.055); }
+.lookup-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin-top: 8px; padding: 11px 12px; border-radius: 14px; border: 1px solid rgba(110, 165, 255, 0.24); background: linear-gradient(175deg, rgba(22, 38, 84, 0.62), rgba(10, 18, 44, 0.62)); color: inherit; cursor: pointer; }
+.lookup-row:active { transform: scale(0.99); }
+.lookup-row .n { display: block; font-size: 14px; font-weight: 650; line-height: 1.3; }
+.lookup-row .m { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.lookup-row .k { text-align: right; flex: none; }
+.lookup-row .k b { display: block; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+.lookup-row .k span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.seg.sm { padding: 3px; }
+.seg.sm button { padding: 6px 10px; font-size: 12.5px; min-height: 32px; }
+.note.ok-note { border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.07); }

@@ -6,7 +6,7 @@ import type { Amount, Food } from "@/lib/core/types";
 import type { SearchHit } from "@/lib/core/fdc";
 import { prepState } from "@/lib/core/insights";
 import { atwaterKcal, defaultAmount, describeAmount, foodBasis, r0, resolveAmount } from "@/lib/core/nutrition";
-import { apiUrl } from "@/lib/data/api";
+import { getFood, searchFoods as search } from "@/lib/data/usda";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { BarcodeScanner, barcodeVariants } from "./BarcodeScanner";
 import { CustomFoodForm } from "./CustomFoodForm";
@@ -16,32 +16,6 @@ type Tab = "search" | "recent" | "saved" | "custom";
 type Kind = "all" | "generic" | "branded";
 type Prep = "any" | "raw" | "cooked";
 export type QuickFn = (food: Food, amount: Amount) => void;
-
-// Session cache: repeat searches and re-opened foods are instant.
-const searchCache = new Map<string, { hits: SearchHit[]; total: number }>();
-const foodCache = new Map<number, Food>();
-
-async function getFood(fdcId: number): Promise<Food> {
-  const hit = foodCache.get(fdcId);
-  if (hit) return hit;
-  const res = await fetch(apiUrl(`/api/food/${fdcId}`));
-  const j = await res.json();
-  if (!res.ok) throw new Error(j.error || "Couldn't load that food");
-  foodCache.set(fdcId, j.food);
-  return j.food as Food;
-}
-
-async function search(q: string, kind: Kind, page: number, signal?: AbortSignal) {
-  const key = `${kind}|${page}|${q.toLowerCase()}`;
-  const hit = searchCache.get(key);
-  if (hit) return hit;
-  const res = await fetch(apiUrl(`/api/search?q=${encodeURIComponent(q)}&type=${kind}&page=${page}`), { signal });
-  const j = await res.json();
-  if (!res.ok) throw new Error(j.error || "Search failed");
-  const out = { hits: j.hits as SearchHit[], total: (j.total as number) || 0 };
-  searchCache.set(key, out);
-  return out;
-}
 
 type Mine = { key: string; food: Food; amount: Amount; kind: "fav" | "recent" | "mine" };
 
