@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { House, Target, TrendingUp, UtensilsCrossed } from "lucide-react";
+import { House, RefreshCw, Target, TrendingUp, UtensilsCrossed, WifiOff } from "lucide-react";
+import { apiUrl } from "@/lib/data/api";
 import { localDateStr } from "@/lib/core/nutrition";
 import { StoreProvider, useStore } from "@/lib/data/store";
 import { Avatar } from "./Avatar";
@@ -84,7 +85,49 @@ function Inner() {
     window.scrollTo({ top: 0 });
   }, [view]);
 
+  // Offline support: register the service worker (production builds only).
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
+
+  // Home-screen apps can stay open for days: notice when a newer build is live and offer to refresh.
+  const [stale, setStale] = useState(false);
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const mine = process.env.NEXT_PUBLIC_BUILD_ID || "dev";
+    let last = 0;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 5 * 60 * 1000) return;
+      last = Date.now();
+      try {
+        const r = await fetch(apiUrl("/api/version"), { cache: "no-store" });
+        const j = await r.json();
+        if (j.build && j.build !== mine) setStale(true);
+      } catch {
+        /* offline — try again later */
+      }
+    };
+    const net = () => setOnline(navigator.onLine);
+    net();
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", net);
+    window.addEventListener("offline", net);
+    const iv = setInterval(check, 15 * 60 * 1000);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", net);
+      window.removeEventListener("offline", net);
+      clearInterval(iv);
+    };
+  }, []);
+
   const needsOnboarding = ready && !data.profile.onboarded;
+  // after a wipe / first run, land on the Log screen once set-up is done
+  useEffect(() => {
+    if (needsOnboarding) setView("today");
+  }, [needsOnboarding]);
 
   return (
     <>
@@ -118,7 +161,21 @@ function Inner() {
             Private Browsing or full storage can cause this. Open zyphcalc in a normal Safari tab or from the home-screen app.
           </div>
         )}
-        {ready && sync.status === "update" && (
+        {ready && stale && (
+          <div className="banner">
+            <RefreshCw size={17} />
+            <span className="grow">A new version of zyphcalc is ready.</span>
+            <button className="btn xs primary" onClick={() => window.location.reload()}>
+              Refresh
+            </button>
+          </div>
+        )}
+        {ready && !online && (
+          <div className="note tiny row" style={{ marginBottom: 12 }}>
+            <WifiOff size={15} /> Offline — logging still works and is saved on this device. USDA search and sync resume when you&apos;re back online.
+          </div>
+        )}
+        {ready && sync.status === "update" && !stale && (
           <div className="note est" style={{ marginBottom: 12 }}>
             A newer version of zyphcalc is available. Close the app completely and reopen it to keep syncing.
           </div>

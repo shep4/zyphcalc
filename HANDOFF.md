@@ -205,6 +205,18 @@ All math is done at full precision; values are rounded only for display.
 - **Barcode coverage** is limited to USDA's branded database. If a product isn't found, the app offers to add it from the label.
 - **Device testing:** the scanner and popups were verified in Chrome's iPhone emulation and with a simulated camera, not yet on a physical iPhone.
 
+## 11b. 2.1 polish pass (Dec 4, 2026)
+
+- **Weight vs volume.** Foods whose label is by volume (`basis: "ml"`, e.g. oil "1 Tbsp (15 ml)", milk "1 cup (240 ml)") are logged exactly by serving, ml or fl oz. Grams for those foods are only ever an estimate: a food-specific density is applied (`densityFor()` in `lib/core/nutrition.ts`, e.g. oil 0.92, milk 1.03, honey 1.42 g/ml), the editor shows the assumption, and the log entry is marked "estimate". Before this, 100 g of a per-ml food was treated as 100 ml.
+- **Branded labels.** When USDA provides the Nutrition Facts panel (`labelNutrients`), one serving equals the printed label exactly, and per-100 values are derived from it so grams and servings agree.
+- **Calories vs macros.** The app always uses the stated calories. When macros (4/4/9) differ by more than 20%, the editor says so and why (alcohol, fiber, sugar alcohols, rounding).
+- **Reports.** Week-over-week comparison (calories, protein, carbs, fat), on-target count, weight change vs the previous week's average, a 4-week table. Today's in-progress day is shown striped and left out of averages.
+- **Logging.** Add sheet opens on favorites + recents with a one-tap + (sheet stays open for several adds); typing shows your own matching foods above USDA results; Raw / Cooked filter; unit chips and a stepper; "Repeat a meal" lists distinct past versions of that meal.
+- **Offline + updates.** `public/sw.js` caches the page and build assets (page is network-first, `/api/*` never cached). The app opens and logs offline; sync resumes on reconnect. `/api/version` + `NEXT_PUBLIC_BUILD_ID` drive a "new version is ready — Refresh" banner.
+- **Security.** Security headers in `next.config.ts` (camera allowed for self only); sync code hidden by default; at most 20 new sync codes per network per day and 30 photo changes per profile per day; photos require an existing cloud copy.
+- **Restore.** The welcome screen has "Restore from a backup file" next to "enter sync code".
+- **Tests.** 54 unit tests; e2e: `qa.mjs` (41), `polish.mjs` (26), `photo.mjs` (17), `scan.mjs`; `shots.mjs` captures every screen.
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.

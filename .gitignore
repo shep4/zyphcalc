@@ -5,3 +5,4 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+tests/e2e/node_modules

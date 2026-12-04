@@ -237,7 +237,7 @@ function TargetsCard() {
         {field("start", "Starting weight", "", p.weightUnit, "first weigh-in")}
       </div>
       <button
-        className="btn primary block"
+        className="btn primary lg block"
         disabled={invalid}
         onClick={() => {
           dispatch({ type: "setSettings", settings: draft });
@@ -308,6 +308,7 @@ function SyncCard() {
   const [input, setInput] = useState("");
   const [points, setPoints] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reveal, setReveal] = useState(false);
   const valid = /^zc-[a-z0-9]{20,64}$/.test(input.trim());
 
   async function loadPoints() {
@@ -385,12 +386,16 @@ function SyncCard() {
         <>
           <div>
             <div className="tiny muted" style={{ marginBottom: 6 }}>
-              Your sync code — treat it like a password. Enter it on another device to share one log.
+              Your sync code — treat it like a password: anyone who has it can read and change this log. It&apos;s hidden by default so it doesn&apos;t
+              end up in screenshots.
             </div>
             <div className="row">
-              <code className="input grow num" style={{ fontSize: 13, overflowX: "auto", whiteSpace: "nowrap" }}>
-                {sync.code}
+              <code className="input grow num" style={{ fontSize: 13, overflowX: "auto", whiteSpace: "nowrap" }} data-testid="sync-code">
+                {reveal ? sync.code : `zc-${"•".repeat(16)}${sync.code.slice(-4)}`}
               </code>
+              <button className="btn sm" onClick={() => setReveal(!reveal)} aria-label={reveal ? "Hide sync code" : "Show sync code"}>
+                {reveal ? "Hide" : "Show"}
+              </button>
               <button
                 className="iconbtn"
                 aria-label="Copy sync code"
@@ -415,6 +420,7 @@ function SyncCard() {
               <History /> Restore points
             </button>
           </div>
+          <div className="tiny muted">On another device: Targets → Cloud backup &amp; sync → I have a code.</div>
           <button className="btn ghost sm" onClick={() => setSyncCode(null)}>
             Turn off on this device
           </button>

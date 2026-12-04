@@ -172,3 +172,65 @@ test("favorites and water merge across devices; old data upgrades cleanly", () =
   assert.equal(legacy.settings.fiber, 35);
   assert.equal(legacy.settings.kcal, 2400);
 });
+
+test("past meals: distinct versions, most recent first, repeats counted", async () => {
+  const { pastMeals } = await import("../lib/core/insights.ts");
+  const a = (id: string, date: string, food: Food, qty: number, meal: LogEntry["meal"] = "breakfast") =>
+    entry(id, date, food, M(100), { meal, amount: { mode: "g", qty }, createdAt: Number(id) });
+  const es = [
+    a("1", "2026-11-30", chicken, 150), a("2", "2026-11-30", rice, 60),
+    a("3", "2026-12-01", chicken, 150), a("4", "2026-12-01", rice, 60), // same as 11-30
+    a("5", "2026-12-02", chicken, 200),
+    a("6", "2026-12-03", rice, 60, "lunch"),
+    a("7", "2026-12-04", potato, 100), // today — excluded
+  ];
+  const pm = pastMeals(es, "breakfast", "2026-12-04");
+  assert.deepEqual(pm.map((m) => [m.date, m.entries.length, m.times]), [["2026-12-02", 1, 1], ["2026-12-01", 2, 2]]);
+  assert.equal(pm[1].macros.kcal, 200);
+});
+
+test("week over week: deltas, consistency, weight change", async () => {
+  const { compareWeeks, weeklySeries } = await import("../lib/core/insights.ts");
+  const es: LogEntry[] = [];
+  const ws = [];
+  for (let i = 0; i < 14; i++) {
+    const d = addDays("2026-12-07", -i);
+    const thisWeek = i < 7;
+    es.push(entry("w" + i, d, chicken, M(thisWeek ? 2400 : 2800, thisWeek ? 200 : 170, 250, 80)));
+    ws.push({ date: d, lb: thisWeek ? 214 : 215.5 });
+  }
+  const c = compareWeeks(es, [], ws, "2026-12-07", S);
+  near(c.cur.avg.kcal, 2400);
+  near(c.prev.avg.kcal, 2800);
+  near(c.delta!.kcal, -400);
+  near(c.delta!.protein, 30);
+  near(c.consistency.cur, 1); // 2400 within ±10% of 2450 all 7 days
+  near(c.consistency.prev, 0); // 2800 is outside
+  near(c.weight.delta!, -1.5);
+  const none = compareWeeks(es.slice(0, 7), [], [], "2026-12-07", S);
+  assert.equal(none.delta, null);
+  const series = weeklySeries(es, ws, "2026-12-07", 4, S);
+  assert.equal(series.length, 4);
+  assert.deepEqual(series.map((w) => w.loggedDays), [0, 0, 7, 7]);
+  near(series[3].weightDelta!, -1.5);
+  assert.equal(series[3].to, "2026-12-07");
+  assert.equal(series[3].from, "2026-12-01");
+});
+
+test("report leaves today's half-logged day out of averages", () => {
+  const es = [
+    entry("a", "2026-12-02", chicken, M(2400, 200)),
+    entry("b", "2026-12-03", chicken, M(2500, 210)),
+    entry("c", "2026-12-04", chicken, M(300, 40)), // today, breakfast only so far
+  ];
+  const withToday = report(es, [], "2026-12-04", 7, S, "2026-12-04");
+  near(withToday.avg.kcal, 2450);
+  assert.equal(withToday.loggedDays, 2);
+  assert.equal(withToday.countedDays, 6);
+  assert.equal(withToday.daysOnTarget, 2);
+  assert.equal(withToday.days[6].inProgress, true);
+  // looking at a past week: every day counts
+  const past = report(es, [], "2026-12-04", 7, S, "2026-12-09");
+  near(past.avg.kcal, (2400 + 2500 + 300) / 3);
+  assert.equal(past.countedDays, 7);
+});

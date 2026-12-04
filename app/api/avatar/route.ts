@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { SCHEMA_VERSION } from "@/lib/core/types";
-import { avatarKey, ownerKey, redis, redisEnv, SYNC_CODE_RE } from "@/lib/server/redis";
+import { avatarKey, ownerKey, redis, redisEnv, SYNC_CODE_RE, withinLimit } from "@/lib/server/redis";
 
 // Upload / remove the profile photo for one user. The image is stored under a random public id
 // (served by /api/avatar/[id]); the user's own key remembers which id is theirs so the old photo
@@ -35,6 +35,10 @@ export async function POST(req: Request) {
     const m = image.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
     if (!m) return NextResponse.json({ error: "Send a JPEG, PNG or WebP image" }, { status: 400 });
     if (m[2].length > MAX_BASE64) return NextResponse.json({ error: "Image too large" }, { status: 413 });
+
+    // photos can only be attached to a code that already has a cloud copy, and not endlessly
+    if (!(await redis(env, ["EXISTS", ownerKey(code)]))) return NextResponse.json({ error: "Sync this device first" }, { status: 409 });
+    if (!(await withinLimit(env, `avatar:${ownerKey(code).slice(-24)}`, 30))) return NextResponse.json({ error: "Too many photo changes today" }, { status: 429 });
 
     const id = randomBytes(16).toString("hex");
     await redis(env, ["SET", avatarKey(id), `${m[1]};${m[2]}`]);

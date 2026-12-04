@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, Cloud, Sparkles } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowRight, Cloud, Sparkles, Upload } from "lucide-react";
 import { DEFAULT_SETTINGS } from "@/lib/core/merge";
 import { r0, resolveTargets } from "@/lib/core/nutrition";
 import { waterIn, weightIn } from "@/lib/core/units";
-import { useStore } from "@/lib/data/store";
+import { useStore, validateData } from "@/lib/data/store";
 import { num } from "./ui";
 
 /** First run on a device with no data: restore from a sync code, or set up a new profile. */
@@ -20,6 +20,8 @@ export function Onboarding() {
   const [protein, setProtein] = useState(String(DEFAULT_SETTINGS.protein));
   const [fat, setFat] = useState(String(DEFAULT_SETTINGS.fat));
   const [goal, setGoal] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fileErr, setFileErr] = useState<string | null>(null);
   const t = resolveTargets({ kcal: num(kcal) ?? 0, protein: num(protein) ?? 0, fat: num(fat) ?? 0, carbs: null });
 
   return (
@@ -36,12 +38,35 @@ export function Onboarding() {
               </div>
               <div className="dim mt-sm">Weigh it, log it, and find your real maintenance calories.</div>
             </div>
-            <button className="btn primary block" onClick={() => setStep("profile")}>
+            <button className="btn primary lg block" onClick={() => setStep("profile")}>
               Set up a new profile <ArrowRight />
             </button>
             <button className="btn block" onClick={() => setStep("code")}>
               <Cloud /> I already use zyphcalc — enter sync code
             </button>
+            <button className="btn ghost sm block" onClick={() => fileRef.current?.click()}>
+              <Upload /> Restore from a backup file
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  const parsed = validateData(JSON.parse(await f.text()));
+                  if (!parsed) throw new Error("bad");
+                  // a backup from an older version may predate profiles — it still counts as set up
+                  dispatch({ type: "merge", data: { ...parsed, profile: { ...parsed.profile, onboarded: true, updatedAt: parsed.profile.updatedAt ?? 1 } } });
+                } catch {
+                  setFileErr("That file isn't a zyphcalc backup.");
+                }
+              }}
+            />
+            {fileErr && <div className="error small">{fileErr}</div>}
           </>
         )}
 
@@ -100,7 +125,7 @@ export function Onboarding() {
                 </div>
               </div>
             </div>
-            <button className="btn primary block" onClick={() => setStep("targets")}>
+            <button className="btn primary lg block" onClick={() => setStep("targets")}>
               Next <ArrowRight />
             </button>
           </>
@@ -130,7 +155,7 @@ export function Onboarding() {
               <input className="input num" inputMode="decimal" value={goal} onChange={(e) => setGoal(e.target.value)} />
             </label>
             <button
-              className="btn primary block"
+              className="btn primary lg block"
               disabled={!(num(kcal) && num(kcal)! > 0)}
               onClick={() => {
                 const unitP = { weightUnit: wu, waterUnit: vu };

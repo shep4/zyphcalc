@@ -191,6 +191,96 @@ export function Ring({
   );
 }
 
+/** Calories as the thick inner ring, protein / carbs / fat as thin outer rings. */
+export function MacroRings({
+  size = 236,
+  kcal,
+  rings,
+  over,
+  children,
+}: {
+  size?: number;
+  kcal: number; // 0..1+
+  rings: { value: number; color: string }[]; // outer → inner
+  over?: boolean;
+  children?: ReactNode;
+}) {
+  const id = useRef(`mr${Math.random().toString(36).slice(2, 8)}`).current;
+  const R = size / 2;
+  const thin = 5;
+  const gap = 9.5;
+  const thick = 17;
+  const calR = R - 3 - rings.length * gap - 8 - thick / 2;
+  const arc = (r: number, v: number) => {
+    const c = 2 * Math.PI * r;
+    return { strokeDasharray: c, strokeDashoffset: c * (1 - Math.max(0, Math.min(1, v))) };
+  };
+  return (
+    <div className="rings" style={{ width: size, height: size }}>
+      <svg width={size} height={size} aria-hidden>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#2dd4bf" />
+            <stop offset="0.55" stopColor="#60a5fa" />
+            <stop offset="1" stopColor="#a78bfa" />
+          </linearGradient>
+        </defs>
+        {rings.map((rg, i) => {
+          const r = R - 3 - i * gap;
+          return (
+            <g key={i}>
+              <circle cx={R} cy={R} r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={thin} />
+              <circle cx={R} cy={R} r={r} fill="none" stroke={rg.color} strokeWidth={thin} strokeLinecap="round" {...arc(r, rg.value)} />
+            </g>
+          );
+        })}
+        <circle cx={R} cy={R} r={calR} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={thick} />
+        <circle
+          className="glow"
+          cx={R}
+          cy={R}
+          r={calR}
+          fill="none"
+          stroke={over ? "#f87171" : `url(#${id})`}
+          strokeWidth={thick}
+          strokeLinecap="round"
+          {...arc(calR, kcal)}
+        />
+      </svg>
+      <div className="rings-center">{children}</div>
+    </div>
+  );
+}
+
+/** Small change indicator. `goodWhen` says which direction is good (colours only; the arrow shows the real direction). */
+export function Delta({ value, unit = "", digits = 0, goodWhen }: { value: number; unit?: string; digits?: number; goodWhen?: "down" | "up" | null }) {
+  const flat = Math.abs(value) < (digits ? 0.05 : 0.5);
+  const cls = flat || !goodWhen ? "" : (value < 0) === (goodWhen === "down") ? "good" : "warn";
+  return (
+    <span className={`delta num ${cls}`}>
+      {flat ? "→" : value > 0 ? "▲" : "▼"} {flat ? "same" : `${fmt(Math.abs(value), digits)}${unit}`}
+    </span>
+  );
+}
+
+export function Spark({ values, width = 96, height = 40 }: { values: number[]; width?: number; height?: number }) {
+  if (values.length < 2) return <svg className="spark" viewBox={`0 0 ${width} ${height}`} />;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const x = (i: number) => 4 + (i / (values.length - 1)) * (width - 8);
+  const y = (v: number) => 5 + (1 - (v - lo) / Math.max(0.0001, hi - lo)) * (height - 10);
+  const d = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return (
+    <svg className="spark" viewBox={`0 0 ${width} ${height}`} aria-hidden>
+      <path d={`${d} L${x(values.length - 1)},${height} L${x(0)},${height} Z`} fill="rgba(96,165,250,0.14)" />
+      <path d={d} fill="none" stroke="#60a5fa" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      {values.map((v, i) => (
+        <circle key={i} cx={x(i)} cy={y(v)} r="2.4" fill="#0b1020" stroke="#60a5fa" strokeWidth="1.6" />
+      ))}
+    </svg>
+  );
+}
+
 export function Bar({ value, color, thin, over }: { value: number; color?: string; thin?: boolean; over?: boolean }) {
   return (
     <div className={`bar ${thin ? "thin" : ""} ${color ? "" : "brand"} ${over ? "over" : ""}`}>

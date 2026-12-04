@@ -118,7 +118,15 @@ type Store = {
   data: AppData;
   ready: boolean;
   dispatch: (a: Action) => void;
-  addEntry: (date: string, meal: Meal, food: Food, amount: Amount, grams: number | undefined, macros: LogEntry["macros"]) => string;
+  addEntry: (
+    date: string,
+    meal: Meal,
+    food: Food,
+    amount: Amount,
+    grams: number | undefined,
+    macros: LogEntry["macros"],
+    extra?: { ml?: number; est?: string },
+  ) => string;
   save: SaveState;
   sync: SyncState;
   syncNow: () => Promise<void>;
@@ -240,10 +248,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || !sync.code) return;
     const onVis = () => document.visibilityState === "visible" && syncNow();
+    const onOnline = () => syncNow(); // back from offline: push what was logged meanwhile
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", onOnline);
     const iv = setInterval(syncNow, 120000);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onOnline);
       clearInterval(iv);
     };
   }, [ready, sync.code, syncNow]);
@@ -364,9 +375,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       photo,
       setPhoto,
       removePhoto,
-      addEntry: (date, meal, food, amount, grams, macros) => {
+      addEntry: (date, meal, food, amount, grams, macros, extra) => {
         const id = uid();
-        dispatch({ type: "addEntry", entry: { id, date, meal, food, amount, grams, macros, createdAt: Date.now() } });
+        dispatch({
+          type: "addEntry",
+          entry: { id, date, meal, food, amount, grams, ml: extra?.ml, est: extra?.est, macros, createdAt: Date.now() },
+        });
         return id;
       },
     }),

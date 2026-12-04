@@ -5,8 +5,9 @@ import { addDays, daysBetween, scaleMacros, sevenDayAverages, sumMacros, ZERO } 
 
 // ---------- raw vs cooked ----------
 
-const COOKED = /\b(cooked|roasted|boiled|baked|grilled|fried|broiled|steamed|braised|stewed|sauteed|sautéed|poached|microwaved|smoked|rotisserie|scrambled|toasted)\b/i;
-const RAW = /\b(raw|uncooked|dry|dried, uncooked)\b/i;
+const COOKED =
+  /\b(cooked|roasted|boiled|baked|grilled|fried|broiled|steamed|braised|stewed|sauteed|sautéed|poached|microwaved|smoked|rotisserie|scrambled|toasted|simmered|seared|barbecued|blanched|heated|pan-fried|stir-fried|air-fried|hard-boiled)\b/i;
+const RAW = /\b(raw|uncooked|unprepared|unheated|dry mix|dry, uncooked)\b/i;
 
 /** "raw" | "cooked" | null — read from the food's name ("from raw" still means cooked). */
 export function prepState(name: string): "raw" | "cooked" | null {
@@ -90,14 +91,19 @@ export function dayTotals(entries: LogEntry[], date: string): Macros {
 export type Report = {
   from: string;
   to: string;
-  days: { date: string; macros: Macros; logged: boolean; water: number }[];
-  loggedDays: number;
-  avg: Macros; // average over logged days only
+  days: { date: string; macros: Macros; logged: boolean; water: number; inProgress: boolean }[];
+  loggedDays: number; // complete logged days (the in-progress day is not counted)
+  countedDays: number; // days in the period that can count toward averages (excludes the in-progress day)
+  avg: Macros; // average over complete logged days only
   avgWater: number;
-  daysOnTarget: number; // logged days within ±10% of calorie target
+  daysOnTarget: number; // complete logged days within ±10% of calorie target
 };
 
-export function report(entries: LogEntry[], water: WaterDay[], to: string, length: number, settings: Settings): Report {
+/**
+ * `inProgressDate` (normally today) is shown but left out of averages and on-target counts —
+ * a half-logged day would otherwise drag every average down until dinner.
+ */
+export function report(entries: LogEntry[], water: WaterDay[], to: string, length: number, settings: Settings, inProgressDate?: string): Report {
   const from = addDays(to, -(length - 1));
   const byDay = new Map<string, LogEntry[]>();
   for (const e of entries) {
@@ -116,16 +122,18 @@ export function report(entries: LogEntry[], water: WaterDay[], to: string, lengt
       macros: sumMacros(list.map((e) => e.macros)),
       logged: list.length > 0,
       water: water.find((w) => w.date === date)?.oz ?? 0,
+      inProgress: date === inProgressDate,
     });
   }
-  const logged = days.filter((d) => d.logged);
+  const logged = days.filter((d) => d.logged && !d.inProgress);
   const avg = logged.length ? scaleMacros(sumMacros(logged.map((d) => d.macros)), 1 / logged.length) : ZERO;
-  const waterDays = days.filter((d) => d.water > 0);
+  const waterDays = days.filter((d) => d.water > 0 && !d.inProgress);
   return {
     from,
     to,
     days,
     loggedDays: logged.length,
+    countedDays: days.filter((d) => !d.inProgress).length,
     avg,
     avgWater: waterDays.length ? waterDays.reduce((s, d) => s + d.water, 0) / waterDays.length : 0,
     daysOnTarget: logged.filter((d) => Math.abs(d.macros.kcal - settings.kcal) <= settings.kcal * 0.1).length,
@@ -228,4 +236,88 @@ export function foodHistory(entries: LogEntry[]): HistoryItem[] {
     }
   }
   return [...map.values()].sort((a, b) => b.lastEntry.createdAt - a.lastEntry.createdAt);
+}
+
+// ---------- repeat meals ----------
+
+export type PastMeal = { date: string; entries: LogEntry[]; macros: Macros; times: number };
+
+/** Distinct past versions of a meal (same foods + amounts count once), most recent first. */
+export function pastMeals(entries: LogEntry[], meal: LogEntry["meal"], excludeDate: string, limit = 8): PastMeal[] {
+  const byDate = new Map<string, LogEntry[]>();
+  for (const e of entries) {
+    if (e.meal !== meal || e.date === excludeDate) continue;
+    const l = byDate.get(e.date) ?? [];
+    l.push(e);
+    byDate.set(e.date, l);
+  }
+  const seen = new Map<string, PastMeal>();
+  for (const date of [...byDate.keys()].sort().reverse()) {
+    const list = byDate.get(date)!.sort((a, b) => a.createdAt - b.createdAt);
+    const sig = list
+      .map((e) => `${e.food.id}|${e.amount.mode}|${e.amount.portionLabel ?? ""}|${e.amount.qty}`)
+      .sort()
+      .join(";");
+    const hit = seen.get(sig);
+    if (hit) hit.times++;
+    else seen.set(sig, { date, entries: list, macros: sumMacros(list.map((e) => e.macros)), times: 1 });
+  }
+  return [...seen.values()].slice(0, limit);
+}
+
+// ---------- week-over-week ----------
+
+export type WeekCompare = {
+  cur: Report;
+  prev: Report;
+  delta: { kcal: number; protein: number; carbs: number; fat: number } | null; // null when either week has no logged days
+  consistency: { cur: number; prev: number }; // share of complete days that were logged AND within ±10% of target
+  weight: { cur?: number; prev?: number; delta?: number; curCount: number; prevCount: number };
+};
+
+function meanWeight(weights: WeighIn[], from: string, to: string): { avg?: number; n: number } {
+  const w = weights.filter((x) => x.date >= from && x.date <= to);
+  return { avg: w.length ? w.reduce((s, x) => s + x.lb, 0) / w.length : undefined, n: w.length };
+}
+
+export function compareWeeks(entries: LogEntry[], water: WaterDay[], weights: WeighIn[], end: string, settings: Settings, inProgressDate?: string): WeekCompare {
+  const cur = report(entries, water, end, 7, settings, inProgressDate);
+  const prev = report(entries, water, addDays(end, -7), 7, settings, inProgressDate);
+  const wc = meanWeight(weights, cur.from, cur.to);
+  const wp = meanWeight(weights, prev.from, prev.to);
+  return {
+    cur,
+    prev,
+    delta:
+      cur.loggedDays && prev.loggedDays
+        ? { kcal: cur.avg.kcal - prev.avg.kcal, protein: cur.avg.protein - prev.avg.protein, carbs: cur.avg.carbs - prev.avg.carbs, fat: cur.avg.fat - prev.avg.fat }
+        : null,
+    consistency: { cur: cur.countedDays ? cur.daysOnTarget / cur.countedDays : 0, prev: prev.countedDays ? prev.daysOnTarget / prev.countedDays : 0 },
+    weight: { cur: wc.avg, prev: wp.avg, delta: wc.avg != null && wp.avg != null ? wc.avg - wp.avg : undefined, curCount: wc.n, prevCount: wp.n },
+  };
+}
+
+export type WeekPoint = { from: string; to: string; loggedDays: number; avgKcal: number; avgProtein: number; weight?: number; weights: number[]; weightDelta?: number };
+
+/** The last `n` 7-day blocks ending on `end`, oldest first. */
+export function weeklySeries(entries: LogEntry[], weights: WeighIn[], end: string, n: number, settings: Settings, inProgressDate?: string): WeekPoint[] {
+  const out: WeekPoint[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const to = addDays(end, -7 * i);
+    const r = report(entries, [], to, 7, settings, inProgressDate);
+    const ws = weights.filter((x) => x.date >= r.from && x.date <= r.to).sort((a, b) => a.date.localeCompare(b.date));
+    out.push({
+      from: r.from,
+      to: r.to,
+      loggedDays: r.loggedDays,
+      avgKcal: r.avg.kcal,
+      avgProtein: r.avg.protein,
+      weight: ws.length ? ws.reduce((s, x) => s + x.lb, 0) / ws.length : undefined,
+      weights: ws.map((x) => x.lb),
+    });
+  }
+  for (let i = 1; i < out.length; i++) {
+    if (out[i].weight != null && out[i - 1].weight != null) out[i].weightDelta = out[i].weight! - out[i - 1].weight!;
+  }
+  return out;
 }

@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 
 const URL = "http://127.0.0.1:3311/";
-const SHOTS = "/home/claude/e2e/shots/v2";
+const SHOTS = process.env.SHOTS || "/home/claude/e2e/shots/v3";
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 const results = [];
 const errors = [];
@@ -52,10 +52,10 @@ async function heroText(p) {
     );
   });
   await p.reload();
-  await p.waitForSelector("text=Calories left");
+  await p.waitForSelector(".hero-ring");
   const h = await heroText(p);
   check("v1 data: no onboarding, entry kept", (await entryNames(p)).includes("Oikos Pro Vanilla"));
-  check("v1 data: targets preserved (2,450 / 210 / 70 / 245)", /2,450 target/.test(h) && /112 \/ 210 g/.test(h.replace(/\s+/g, " ")) || h.includes("210 g"), h.slice(0, 160));
+  check("v1 data: targets preserved (2,450 / 210 / 70 / 245)", h.includes("of 2,450 kcal") && h.includes("/ 210") && h.includes("/ 245") && h.includes("/ 70"), h.slice(0, 200));
   const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("zyphcalc:v1")));
   check("v1 data rewritten as schema v2 with frozen targets", stored.version === 2 && stored.settings.kcal === 2450 && stored.settings.protein === 210 && stored.profile.onboarded === true);
   await ctx.close();
@@ -79,7 +79,7 @@ let main;
   await inputs.nth(2).fill("70");
   await p.locator("label", { hasText: "Goal weight" }).locator("input").fill("200");
   await p.getByRole("button", { name: /Start logging/ }).click();
-  await p.waitForSelector("text=Calories left");
+  await p.waitForSelector(".hero-ring");
   check("onboarding → Log screen with greeting", (await p.locator("header").innerText()).includes("Zyph"));
   check("targets from onboarding applied", (await heroText(p)).includes("2,450"));
 }
@@ -87,14 +87,14 @@ const p = main.p;
 
 // ---------- 3. search + decimal grams + raw tag ----------
 await p.locator(".card", { hasText: "Breakfast" }).getByRole("button", { name: "Add food" }).click();
-await p.getByPlaceholder(/Search USDA/).fill("chicken");
+await p.getByPlaceholder(/Search foods/).fill("chicken");
 await p.waitForSelector("text=Chicken, broilers or fryers");
-check("search result shows raw tag", (await p.locator(".list-item", { hasText: "Chicken, broilers" }).first().innerText()).includes("raw"));
+check("search result shows raw tag and kcal per 100 g", /raw/.test(await p.locator(".food-row", { hasText: "Chicken, broilers" }).first().innerText()) && /120\s*kcal \/ 100 g/.test(await p.locator(".food-row", { hasText: "Chicken, broilers" }).first().innerText()));
 await p.screenshot({ path: `${SHOTS}/m2-search.png` });
 await p.getByText("Chicken, broilers or fryers").first().click();
 await p.waitForSelector("text=How much?");
 await p.locator("input.input.num").first().fill("147,5");
-const prev = (await p.locator(".preview").innerText()).replace(/\n/g, " ");
+const prev = (await p.locator(".sheet .subcard").first().innerText()).replace(/\n/g, " ");
 check("decimal comma grams: 147,5 g raw chicken = 177 kcal, 33.2 g protein", prev.startsWith("177 ") && prev.includes("33.2"), prev);
 await p.screenshot({ path: `${SHOTS}/m3-amount.png` });
 // favorite it
@@ -131,16 +131,16 @@ await g4.nth(0).fill("80");
 await g4.nth(1).fill("2");
 await g4.nth(2).fill("17");
 await g4.nth(3).fill("1");
-await p.getByRole("button", { name: "Next: enter grams eaten" }).click();
+await p.getByRole("button", { name: "Next: enter amount eaten" }).click();
 await p.locator("input.input.num").first().fill("22.5");
-const tp = (await p.locator(".preview").innerText()).replace(/\n/g, " ");
+const tp = (await p.locator(".sheet .subcard").first().innerText()).replace(/\n/g, " ");
 check("custom label food by weight: 22.5 g of 45 g serving = 40 kcal", tp.startsWith("40 "), tp);
 await p.getByRole("button", { name: "Add to Dinner" }).click();
 await p.screenshot({ path: `${SHOTS}/m1-log.png`, fullPage: true });
 
 // ---------- 7. meal prep batch + remaining + portion ----------
 await nav(p, "Foods");
-await p.getByRole("button", { name: "Meal prep" }).first().click();
+await p.getByRole("button", { name: /New meal-prep batch/ }).click();
 await p.getByPlaceholder("Chicken, rice, potatoes & veg").fill("Lunch prep");
 await p.locator("label", { hasText: "Containers" }).locator("input").fill("5");
 await p.locator("label", { hasText: "Cooked total weight" }).locator("input").fill("2500");
@@ -165,24 +165,24 @@ const rem = (await p.locator(".subcard", { hasText: "Remaining" }).innerText()).
 check("remaining after 500 g: 4 of 5 containers, 2,000 g, 1,728 kcal", rem.includes("2,000") && rem.includes("1,728") && /\b4\b/.test(rem), rem);
 await p.screenshot({ path: `${SHOTS}/m5-batch-remaining.png`, fullPage: true });
 await p.getByRole("button", { name: "Close" }).click();
-check("Foods list shows remaining", (await p.locator(".list-item", { hasText: "Lunch prep" }).innerText()).includes("4 of 5 left"));
+check("Foods list shows remaining", (await p.locator(".food-row", { hasText: "Lunch prep" }).innerText()).includes("4 of 5 left"));
 
 // recipe
 await p.getByRole("button", { name: "Recipe" }).first().click();
 await p.getByPlaceholder("Chicken tacos").fill("Chicken tacos");
 await p.getByRole("button", { name: "Add ingredient" }).click();
 await p.getByRole("button", { name: "Saved", exact: true }).click();
-await p.locator(".sheet .list-item", { hasText: "Tortillas" }).first().click();
+await p.locator(".sheet .food-row", { hasText: "Tortillas" }).first().click();
 await p.locator("input.input.num").first().fill("4");
 await p.getByRole("button", { name: "Add to batch" }).click();
 await p.getByRole("button", { name: /Save recipe/ }).click();
 await p.getByRole("button", { name: "Recipes", exact: true }).click();
-check("recipe saved and filtered", (await p.locator(".list-item").allTextContents()).some((t) => t.includes("Chicken tacos")));
+check("recipe saved and filtered", (await p.locator(".food-row").allTextContents()).some((t) => t.includes("Chicken tacos")));
 await p.screenshot({ path: `${SHOTS}/m6-foods.png`, fullPage: true });
 
 // history
 await p.getByRole("button", { name: "History" }).click();
-check("food history lists logged foods", (await p.locator(".sheet .list-item").count()) >= 3);
+check("food history lists logged foods", (await p.locator(".sheet .food-row").count()) >= 3);
 await p.getByRole("button", { name: "Close" }).click();
 
 // ---------- 8. targets ----------
@@ -215,13 +215,14 @@ check("weight: goal progress shown", /% to goal/.test(wtext), wtext.slice(0, 200
 check("weight: maintenance estimate labeled", /estimate · (solid|preliminary)/.test(wtext));
 const box = await p.locator("svg.chart").boundingBox();
 await p.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
-check("chart tooltip on hover", (await p.locator(".chart-tip").count()) === 1);
+check("chart shows value pill for the hovered day", /\d+(\.\d)? lb/.test(await p.locator("svg.chart").textContent()));
+check("weight: weekly cards with change vs prior week", (await p.locator(".wk").count()) >= 3 && (await p.locator(".wk .delta").count()) >= 2);
 await p.screenshot({ path: `${SHOTS}/m8-weight.png`, fullPage: true });
 // streak/report
 await nav(p, "Log");
-await p.locator("button.card", { hasText: "Last 7 days" }).click();
+await p.locator("button.card", { hasText: "This week" }).click();
 const rep = (await p.locator(".sheet").innerText()).replace(/\n/g, " | ");
-check("report: averages and streak", /Avg calories/.test(rep) && /day logging streak/.test(rep), rep.slice(0, 150));
+check("report: averages, week-over-week and streak", /kcal \/ day/.test(rep) && /vs last week/.test(rep) && /last 4 weeks/i.test(rep) && /day logging streak/.test(rep), rep.slice(0, 200));
 await p.screenshot({ path: `${SHOTS}/m9-report.png` });
 await p.getByRole("button", { name: "Close" }).click();
 
@@ -235,13 +236,15 @@ check("Today button returns", (await p.locator(".card.hero").innerText()).length
 await nav(p, "Targets");
 await p.getByRole("button", { name: "Turn on sync" }).click();
 await p.waitForSelector("text=Backed up");
+check("sync code hidden by default", /•{8}/.test(await p.locator("code").innerText()));
+await p.getByRole("button", { name: "Show sync code" }).click();
 const code = (await p.locator("code").innerText()).trim();
 const d2 = await page();
 await d2.p.goto(URL);
 await d2.p.getByRole("button", { name: /enter sync code/ }).click();
 await d2.p.getByPlaceholder("zc-…").fill(code);
 await d2.p.getByRole("button", { name: "Restore" }).click();
-await d2.p.waitForSelector("text=Calories left", { timeout: 10000 });
+await d2.p.waitForSelector(".hero-ring", { timeout: 10000 });
 const d2data = await d2.p.evaluate(() => JSON.parse(localStorage.getItem("zyphcalc:v1")));
 check(
   "2nd device restores profile, entries, favorites, water, batches",
@@ -291,7 +294,7 @@ await d2.ctx.close();
   await dp.getByPlaceholder("Name").fill("Zyph");
   await dp.getByRole("button", { name: /Next/ }).click();
   await dp.getByRole("button", { name: /Start logging/ }).click();
-  await dp.waitForSelector("text=Calories left");
+  await dp.waitForSelector(".hero-ring");
   const cols = await dp.evaluate(() => getComputedStyle(document.querySelector(".cols")).gridTemplateColumns.split(" ").length);
   check("desktop uses two columns", cols === 2, String(cols));
   await dp.screenshot({ path: `${SHOTS}/d1-log.png` });

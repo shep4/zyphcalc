@@ -11,11 +11,11 @@ await p.getByRole("button", { name: /Next/ }).click();
 await p.getByRole("button", { name: /Start logging/ }).click();
 await p.locator(".qa", { hasText: "Scan barcode" }).click();
 await p.waitForSelector("video");
-await p.screenshot({ path: "/home/claude/e2e/shots/v2/scan1.png" });
+await p.screenshot({ path: "/tmp/scan1.png" });
 try {
   await p.waitForSelector("text=How much?", { timeout: 15000 });
   console.log("SCANNED → opened food:", (await p.locator(".sheet-body").innerText()).split("\n")[0]);
 } catch { console.log("no decode within 15s"); }
 console.log("search requests:", reqs);
-await p.screenshot({ path: "/home/claude/e2e/shots/v2/scan2.png" });
+await p.screenshot({ path: "/tmp/scan2.png" });
 await b.close();

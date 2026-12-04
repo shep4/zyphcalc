@@ -33,3 +33,19 @@ export function ownerKey(code: string): string {
 
 /** Public, unguessable key for a stored profile photo. */
 export const avatarKey = (id: string) => `zyphcalc:avatar:${id}`;
+
+/**
+ * Small fixed-window counter. Returns false once `limit` is passed for the window.
+ * Used only on rare operations (first sync of a new code, photo uploads) so it adds no cost to normal syncs.
+ */
+export async function withinLimit(env: RedisEnv, bucket: string, limit: number, windowSeconds = 86400): Promise<boolean> {
+  const key = `zyphcalc:rl:${bucket}`;
+  const n: number = await redis(env, ["INCR", key]);
+  if (n === 1) await redis(env, ["EXPIRE", key, windowSeconds]);
+  return n <= limit;
+}
+
+export function clientHash(req: Request): string {
+  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+  return createHash("sha256").update(ip).digest("hex").slice(0, 24);
+}

@@ -1,14 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
+  Beef,
   CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
   Cookie,
   Copy,
   Droplet,
-  Flame,
+  Droplets,
+  History,
   Minus,
   Moon,
   Plus,
@@ -18,15 +21,17 @@ import {
   Star,
   Sun,
   Sunrise,
+  Wheat,
 } from "lucide-react";
 import { MEALS, MEAL_LABEL, type LogEntry, type Meal } from "@/lib/core/types";
+import { pastMeals } from "@/lib/core/insights";
 import { addDays, describeAmount, localDateStr, parseDate, r0, resolveAmount, resolveTargets, sumMacros } from "@/lib/core/nutrition";
 import { waterOut, waterSteps } from "@/lib/core/units";
-import { recentFoods, useStore } from "@/lib/data/store";
+import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
 import { WeekCard } from "./Reports";
-import { Bar, fmt, MacroLine, mealForNow, Ring, Sheet, useToast } from "./ui";
+import { Bar, fmt, MacroLine, MacroRings, mealForNow, Sheet, useToast } from "./ui";
 
 const MEAL_ICON: Record<Meal, typeof Sun> = { breakfast: Sunrise, lunch: Sun, dinner: Moon, snacks: Cookie };
 
@@ -39,41 +44,27 @@ function dateLabel(date: string): string {
 }
 
 function DateNav({ date, setDate }: { date: string; setDate: (d: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
   const today = localDateStr();
   return (
-    <div className="row between" style={{ marginBottom: 14 }}>
+    <div className="row between" style={{ marginBottom: 12 }}>
       <button className="iconbtn" onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">
         <ChevronLeft />
       </button>
-      <button
-        className="btn ghost col"
-        style={{ gap: 2, padding: "4px 10px", position: "relative" }}
-        onClick={() => {
-          const el = ref.current;
-          if (!el) return;
-          try {
-            el.showPicker();
-          } catch {
-            el.focus();
-          }
-        }}
-      >
-        <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em" }}>{dateLabel(date)}</span>
+      {/* The real date input sits invisibly on top of the label, so a tap opens the native picker on iPhone too. */}
+      <label className="col" style={{ gap: 2, alignItems: "center", position: "relative", cursor: "pointer", padding: "2px 14px" }}>
+        <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: "-0.025em" }}>{dateLabel(date)}</span>
         <span className="tiny muted row" style={{ gap: 5 }}>
           <CalendarDays size={12} />
           {parseDate(date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </span>
         <input
-          ref={ref}
           type="date"
           value={date}
           onChange={(e) => e.target.value && setDate(e.target.value)}
-          style={{ position: "absolute", opacity: 0, pointerEvents: "none", width: 1, height: 1, bottom: 0, left: "50%" }}
-          tabIndex={-1}
-          aria-hidden
+          aria-label="Pick a date"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", border: 0, padding: 0, margin: 0 }}
         />
-      </button>
+      </label>
       <div className="row" style={{ gap: 6 }}>
         {date !== today && (
           <button className="btn xs soft" onClick={() => setDate(today)}>
@@ -88,21 +79,20 @@ function DateNav({ date, setDate }: { date: string; setDate: (d: string) => void
   );
 }
 
-function MacroRow({ label, color, eaten, target }: { label: string; color: string; eaten: number; target: number }) {
+function MacroTile({ label, color, cls, Icon, eaten, target }: { label: string; color: string; cls: string; Icon: typeof Beef; eaten: number; target: number }) {
+  const left = target - eaten;
   return (
-    <div>
-      <div className="row between small">
-        <span className="row" style={{ gap: 7, fontWeight: 650 }}>
-          <span className="dot" style={{ background: color }} />
-          {label}
-        </span>
-        <span className="num muted">
-          <b style={{ color: "var(--text)" }}>{r0(eaten)}</b> / {r0(target)} g
-        </span>
+    <div className="mtile">
+      <div className={`top ${cls}`}>
+        <Icon />
+        {label}
       </div>
-      <div className="mt-sm">
-        <Bar value={target > 0 ? eaten / target : 0} color={color} over={eaten > target * 1.1} />
+      <div className="val num">
+        {r0(eaten)}
+        <span className="of" style={{ fontWeight: 600 }}> / {r0(target)}</span>
       </div>
+      <div className="of num" style={{ color: left < 0 ? "var(--amber)" : undefined }}>{left >= 0 ? `${r0(left)} g left` : `${r0(-left)} g over`}</div>
+      <Bar thin value={target > 0 ? eaten / target : 0} color={color} over={eaten > target * 1.15} />
     </div>
   );
 }
@@ -112,6 +102,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const toast = useToast();
   const [adding, setAdding] = useState<{ meal: Meal; scan?: boolean } | null>(null);
   const [editing, setEditing] = useState<LogEntry | null>(null);
+  const [repeat, setRepeat] = useState<Meal | null>(null);
   const [qaMeal, setQaMeal] = useState<Meal>(() => mealForNow());
 
   const s = data.settings;
@@ -126,29 +117,38 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const waterTarget = s.water ?? 0;
   const fiberTarget = s.fiber ?? 0;
   const p = data.profile;
+  const frac = (a: number, b: number) => (b > 0 ? a / b : 0);
 
   const favIds = new Set(data.favorites.map((f) => f.id));
   const quickItems = [
     ...data.favorites.map((f) => ({ key: "f" + f.id, food: f.food, amount: f.amount, fav: true })),
     ...recentFoods(data.entries, 12)
-      .filter((r) => !favIds.has(r.food.id))
+      .filter((r) => !favIds.has(r.food.id) && !r.food.id.startsWith("quick:"))
       .map((r) => ({ key: "r" + r.food.id, food: r.food, amount: r.amount, fav: false })),
   ].slice(0, 14);
 
   function quickLog(item: (typeof quickItems)[number]) {
     const meal = qaMeal;
-    const prev = data.entries.find((e) => e.food.id === item.food.id && JSON.stringify(e.amount) === JSON.stringify(item.amount));
     const r = resolveAmount(item.food, item.amount);
-    if (!r.ok && !prev) {
+    if (!r.ok) {
       toast("Couldn't log that — open it to set an amount");
       return;
     }
-    const macros = r.ok ? r.macros : prev!.macros;
-    const grams = r.ok ? r.grams : prev!.grams;
-    const id = addEntry(date, meal, item.food, item.amount, grams, macros);
-    toast(`Added ${item.food.name.split(",")[0]} to ${MEAL_LABEL[meal]}`, {
+    const id = addEntry(date, meal, item.food, item.amount, r.grams, r.macros, { ml: r.ml, est: r.estimated });
+    toast(`Added ${item.food.name.split(",")[0]} to ${MEAL_LABEL[meal]}`, { label: "Undo", run: () => dispatch({ type: "deleteEntry", id }) });
+  }
+
+  function copyMealFrom(from: string, meal: Meal, list: LogEntry[]) {
+    const now = Date.now();
+    const ids: string[] = [];
+    list.forEach((e, i) => {
+      const id = uid();
+      ids.push(id);
+      dispatch({ type: "addEntry", entry: { ...e, id, date, meal, createdAt: now + i } });
+    });
+    toast(`Repeated ${list.length} item${list.length > 1 ? "s" : ""} from ${dateLabel(from).toLowerCase()}`, {
       label: "Undo",
-      run: () => dispatch({ type: "deleteEntry", id }),
+      run: () => ids.forEach((id) => dispatch({ type: "deleteEntry", id })),
     });
   }
 
@@ -159,63 +159,63 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
         <div className="stagger">
           {/* ---- hero ---- */}
           <div className="card hero">
-            <div className="row" style={{ gap: 16 }}>
-              <Ring value={t.kcal ? total.kcal / t.kcal : 0} over={over} size={118} stroke={12}>
+            <div className="hero-ring">
+              <MacroRings
+                kcal={frac(total.kcal, t.kcal)}
+                over={over}
+                rings={[
+                  { value: frac(total.protein, t.protein), color: "var(--protein)" },
+                  { value: frac(total.carbs, t.carbs), color: "var(--carbs)" },
+                  { value: frac(total.fat, t.fat), color: "var(--fat)" },
+                ]}
+              >
                 <div>
-                  <Flame size={18} color={over ? "#f87171" : "#fbbf24"} />
-                  <div className="small bold num">{t.kcal ? Math.round((total.kcal / t.kcal) * 100) : 0}%</div>
+                  <div className="eyebrow" style={{ color: over ? "var(--red)" : undefined }}>{over ? "Over by" : "Remaining"}</div>
+                  <div className="display num" style={{ color: over ? "var(--red)" : undefined, margin: "5px 0 6px" }}>
+                    {fmt(Math.abs(r0(left)))}
+                  </div>
+                  <div className="tiny muted num">
+                    <b style={{ color: "var(--text)" }}>{fmt(r0(total.kcal))}</b> of {fmt(r0(t.kcal))} kcal
+                  </div>
                 </div>
-              </Ring>
-              <div className="grow">
-                <div className="label">{over ? "Over target by" : "Calories left"}</div>
-                <div className="big num" style={{ color: over ? "var(--red)" : undefined, marginTop: 4 }}>
-                  {fmt(Math.abs(r0(left)))}
-                </div>
-                <div className="row small muted num mt" style={{ gap: 14 }}>
-                  <span>
-                    <b style={{ color: "var(--text)" }}>{fmt(r0(total.kcal))}</b> eaten
-                  </span>
-                  <span>
-                    <b style={{ color: "var(--text)" }}>{fmt(r0(t.kcal))}</b> target
-                  </span>
-                </div>
-              </div>
+              </MacroRings>
+            </div>
+            <div className="ring-legend">
+              <span><i className="dot" style={{ background: "var(--protein)" }} /> Protein</span>
+              <span><i className="dot" style={{ background: "var(--carbs)" }} /> Carbs</span>
+              <span><i className="dot" style={{ background: "var(--fat)" }} /> Fat</span>
             </div>
 
-            <div className="stack mt" style={{ marginTop: 18 }}>
-              <MacroRow label="Protein" color="var(--protein)" eaten={total.protein} target={t.protein} />
-              <MacroRow label="Carbs" color="var(--carbs)" eaten={total.carbs} target={t.carbs} />
-              <MacroRow label="Fat" color="var(--fat)" eaten={total.fat} target={t.fat} />
+            <div className="macro-tiles">
+              <MacroTile label="Protein" cls="p" color="var(--protein)" Icon={Beef} eaten={total.protein} target={t.protein} />
+              <MacroTile label="Carbs" cls="c" color="var(--carbs)" Icon={Wheat} eaten={total.carbs} target={t.carbs} />
+              <MacroTile label="Fat" cls="f" color="var(--fat)" Icon={Droplets} eaten={total.fat} target={t.fat} />
             </div>
 
-            <div className="grid3 mt" style={{ marginTop: 16 }}>
+            <div className="micro-row num">
               <div>
                 <div className="tiny muted">Fiber</div>
-                <div className="small bold num">
+                <div className="v">
                   {r0(total.fiber)}
-                  {fiberTarget ? <span className="muted"> / {fiberTarget} g</span> : " g"}
+                  {fiberTarget ? <span className="muted" style={{ fontWeight: 600 }}> / {fiberTarget} g</span> : " g"}
                 </div>
-                {fiberTarget > 0 && (
-                  <div className="mt-sm">
-                    <Bar thin value={total.fiber / fiberTarget} color="var(--green)" />
-                  </div>
-                )}
               </div>
               <div>
                 <div className="tiny muted">Sugar</div>
-                <div className="small bold num">{r0(total.sugar)} g</div>
+                <div className="v">{r0(total.sugar)} g</div>
               </div>
               <div>
                 <div className="tiny muted">Sodium</div>
-                <div className="small bold num">{fmt(r0(total.sodium))} mg</div>
+                <div className="v">{fmt(r0(total.sodium))} mg</div>
               </div>
             </div>
 
-            <div className="mt" style={{ marginTop: 16 }}>
+            <div className="mt">
               <div className="row between tiny muted" style={{ marginBottom: 6 }}>
                 <span>Day progress</span>
-                <span>
-                  {mealsLogged.length}/4 meals logged{mealsLogged.length === 4 ? " ✓" : ""}
+                <span className="row" style={{ gap: 4 }}>
+                  {mealsLogged.length === 4 && <Check size={13} color="var(--green)" />}
+                  {mealsLogged.length}/4 meals logged
                 </span>
               </div>
               <div className="segs">
@@ -226,51 +226,13 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
             </div>
           </div>
 
-          {/* ---- water ---- */}
-          <div className="card">
-            <div className="row">
-              <div className="icon-tile" style={{ color: "var(--blue)" }}>
-                <Droplet />
-              </div>
-              <div className="grow">
-                <div className="row between">
-                  <h3>Water</h3>
-                  <span className="small num muted">
-                    <b style={{ color: "var(--text)" }}>{fmt(waterOut(water, p), 0)}</b>
-                    {waterTarget ? ` / ${fmt(waterOut(waterTarget, p), 0)}` : ""} {p.waterUnit}
-                  </span>
-                </div>
-                {waterTarget > 0 && (
-                  <div className="mt-sm">
-                    <Bar value={water / waterTarget} color="var(--blue)" />
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="row mt" style={{ gap: 8 }}>
-              <button
-                className="iconbtn sm"
-                aria-label="Remove water"
-                disabled={water <= 0}
-                onClick={() => dispatch({ type: "addWater", date, oz: -waterSteps(p)[0].oz })}
-              >
-                <Minus />
-              </button>
-              {waterSteps(p).map((st) => (
-                <button key={st.label} className="btn sm soft grow" onClick={() => dispatch({ type: "addWater", date, oz: st.oz })}>
-                  <Plus /> {st.label.replace("+", "")}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* ---- quick add ---- */}
           <div className="card">
             <div className="row between">
               <h3>Quick add</h3>
               <select
                 className="input"
-                style={{ width: "auto", padding: "6px 30px 6px 10px", fontSize: 13, borderRadius: 10 }}
+                style={{ width: "auto", padding: "6px 30px 6px 10px", fontSize: 16, borderRadius: 10 }}
                 value={qaMeal}
                 onChange={(e) => setQaMeal(e.target.value as Meal)}
                 aria-label="Quick add to meal"
@@ -310,9 +272,40 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
                 </button>
               ))}
             </div>
-            {quickItems.length === 0 && (
-              <div className="tiny muted mt-sm">Foods you log show up here. Tap ☆ on a food to pin it.</div>
-            )}
+            {quickItems.length === 0 && <div className="tiny muted mt-sm">Foods you log show up here for one-tap logging. Tap ☆ on a food to pin it.</div>}
+          </div>
+
+          {/* ---- water ---- */}
+          <div className="card">
+            <div className="row">
+              <div className="icon-tile" style={{ color: "var(--blue)" }}>
+                <Droplet />
+              </div>
+              <div className="grow">
+                <div className="row between">
+                  <h3>Water</h3>
+                  <span className="small num muted">
+                    <b style={{ color: "var(--text)" }}>{fmt(waterOut(water, p), 0)}</b>
+                    {waterTarget ? ` / ${fmt(waterOut(waterTarget, p), 0)}` : ""} {p.waterUnit}
+                  </span>
+                </div>
+                {waterTarget > 0 && (
+                  <div className="mt-sm">
+                    <Bar value={water / waterTarget} color="var(--blue)" />
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="row mt" style={{ gap: 8 }}>
+              <button className="iconbtn sm" aria-label="Remove water" disabled={water <= 0} onClick={() => dispatch({ type: "addWater", date, oz: -waterSteps(p)[0].oz })}>
+                <Minus />
+              </button>
+              {waterSteps(p).map((st) => (
+                <button key={st.label} className="btn sm soft grow" onClick={() => dispatch({ type: "addWater", date, oz: st.oz })}>
+                  <Plus /> {st.label.replace("+", "")}
+                </button>
+              ))}
+            </div>
           </div>
 
           <WeekCard date={date} />
@@ -326,29 +319,33 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
             const mt = sumMacros(items.map((e) => e.macros));
             const ySrc = data.entries.filter((e) => e.date === yesterday && e.meal === meal);
             const alreadyCopied = ySrc.length > 0 && ySrc.every((y) => items.some((i) => i.food.id === y.food.id));
+            const hasPast = data.entries.some((e) => e.meal === meal && e.date !== date);
             return (
               <div className="card" key={meal}>
-                <div className="row">
+                <div className="meal-head">
                   <div className="icon-tile sm">
                     <Icon />
                   </div>
                   <div className="grow">
                     <h3>{MEAL_LABEL[meal]}</h3>
-                    {items.length > 0 && <MacroLine m={mt} />}
+                    {items.length > 0 ? <MacroLine m={mt} /> : <span className="tiny muted">Nothing logged</span>}
                   </div>
-                  <span className="num bold">{items.length ? `${fmt(r0(mt.kcal))} kcal` : ""}</span>
+                  {items.length > 0 && (
+                    <span className="meal-kcal num">
+                      {fmt(r0(mt.kcal))} <span className="tiny muted" style={{ fontWeight: 600 }}>kcal</span>
+                    </span>
+                  )}
                 </div>
                 {items.length > 0 && (
                   <div style={{ marginTop: 8 }}>
                     {items.map((e) => (
                       <div className="entry" key={e.id} onClick={() => setEditing(e)}>
                         <div className="grow">
-                          <div className="ellipsis" style={{ fontWeight: 600, fontSize: 14.5 }}>
-                            {e.food.name}
-                          </div>
+                          <div className="ellipsis name">{e.food.name}</div>
                           <div className="tiny muted ellipsis">
                             {describeAmount(e.food, e.amount)}
-                            {e.grams != null && e.amount.mode !== "g" ? ` · ${r0(e.grams)} g` : ""}
+                            {e.ml != null && e.amount.mode !== "ml" ? ` · ${r0(e.ml)} ml` : e.grams != null && e.amount.mode !== "g" ? ` · ${r0(e.grams)} g` : ""}
+                            {e.est && <span className="est-mark" title={e.est}> · estimate</span>}
                           </div>
                         </div>
                         <div className="right">
@@ -374,6 +371,16 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
                       <Copy /> Copy previous day ({ySrc.length})
                     </button>
                   )}
+                  {hasPast &&
+                    (ySrc.length > 0 && !alreadyCopied ? (
+                      <button className="iconbtn sm" style={{ marginLeft: "auto" }} onClick={() => setRepeat(meal)} aria-label="Repeat a meal">
+                        <History />
+                      </button>
+                    ) : (
+                      <button className="btn sm ghost" onClick={() => setRepeat(meal)}>
+                        <History /> Repeat a meal
+                      </button>
+                    ))}
                 </div>
               </div>
             );
@@ -387,12 +394,49 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
           submitLabel={`Add to ${MEAL_LABEL[adding.meal]}`}
           startScan={adding.scan}
           onClose={() => setAdding(null)}
-          onAdd={(food, amount, grams, macros) => {
-            const id = addEntry(date, adding.meal, food, amount, grams, macros);
-            setAdding(null);
-            toast(`Added to ${MEAL_LABEL[adding.meal]}`, { label: "Undo", run: () => dispatch({ type: "deleteEntry", id }) });
+          onAdd={(food, amount, grams, macros, extra, quick) => {
+            const id = addEntry(date, adding.meal, food, amount, grams, macros, extra);
+            if (!quick) setAdding(null); // one-tap adds keep the list open so several foods can be added in a row
+            toast(`Added ${quick ? food.name.split(",")[0] + " " : ""}to ${MEAL_LABEL[adding.meal]}`, { label: "Undo", run: () => dispatch({ type: "deleteEntry", id }) });
           }}
         />
+      )}
+
+      {repeat && (
+        <Sheet title={`Repeat a ${MEAL_LABEL[repeat].toLowerCase()}`} onClose={() => setRepeat(null)}>
+          <div>
+            {pastMeals(data.entries, repeat, date).map((pm) => (
+              <button
+                key={pm.date}
+                className="food-row"
+                onClick={() => {
+                  copyMealFrom(pm.date, repeat, pm.entries);
+                  setRepeat(null);
+                }}
+              >
+                <div className="grow">
+                  <div className="title">{pm.entries.map((e) => e.food.name.split(",")[0]).join(" + ")}</div>
+                  <div className="sub">
+                    {dateLabel(pm.date)}, {parseDate(pm.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    {pm.times > 1 ? ` · eaten ${pm.times}×` : ""} · {pm.entries.length} item{pm.entries.length > 1 ? "s" : ""}
+                  </div>
+                  <div className="pills num">
+                    <span className="pill p">P {r0(pm.macros.protein)}</span>
+                    <span className="pill c">C {r0(pm.macros.carbs)}</span>
+                    <span className="pill f">F {r0(pm.macros.fat)}</span>
+                  </div>
+                </div>
+                <div className="kc num">
+                  <b>{fmt(r0(pm.macros.kcal))}</b>
+                  <span>kcal</span>
+                </div>
+                <span className="plus-btn" aria-hidden>
+                  <Plus />
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
       )}
 
       {editing && (
@@ -401,18 +445,15 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
             food={editing.food}
             initial={editing.amount}
             submitLabel="Save"
-            onSubmit={(amount, grams, macros) => {
-              dispatch({ type: "updateEntry", entry: { ...editing, amount, grams, macros } });
+            onSubmit={(amount, grams, macros, extra) => {
+              dispatch({ type: "updateEntry", entry: { ...editing, amount, grams, macros, ml: extra.ml, est: extra.est } });
               setEditing(null);
             }}
             onDelete={() => {
               const e = editing;
               dispatch({ type: "deleteEntry", id: e.id });
               setEditing(null);
-              toast("Entry deleted", {
-                label: "Undo",
-                run: () => addEntry(e.date, e.meal, e.food, e.amount, e.grams, e.macros),
-              });
+              toast("Entry deleted", { label: "Undo", run: () => addEntry(e.date, e.meal, e.food, e.amount, e.grams, e.macros, { ml: e.ml, est: e.est }) });
             }}
             extra={
               <div className="stack-sm">
@@ -430,7 +471,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
                   <button
                     className="btn sm block"
                     onClick={() => {
-                      addEntry(localDateStr(), editing.meal, editing.food, editing.amount, editing.grams, editing.macros);
+                      addEntry(localDateStr(), editing.meal, editing.food, editing.amount, editing.grams, editing.macros, { ml: editing.ml, est: editing.est });
                       toast(`Logged again today in ${MEAL_LABEL[editing.meal]}`);
                       setEditing(null);
                     }}

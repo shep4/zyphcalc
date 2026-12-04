@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChefHat, Clock, ScanBarcode, Search, Star, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChefHat, Clock, Plus, ScanBarcode, Search, Star, WifiOff, X } from "lucide-react";
 import type { Amount, Food } from "@/lib/core/types";
 import type { SearchHit } from "@/lib/core/fdc";
-import { atwaterKcal, describeAmount, r0 } from "@/lib/core/nutrition";
+import { prepState } from "@/lib/core/insights";
+import { atwaterKcal, defaultAmount, describeAmount, foodBasis, r0, resolveAmount } from "@/lib/core/nutrition";
 import { apiUrl } from "@/lib/data/api";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { BarcodeScanner, barcodeVariants } from "./BarcodeScanner";
 import { CustomFoodForm } from "./CustomFoodForm";
-import { num, PrepTag, SourceTag } from "./ui";
+import { fmt, num, PrepTag, SourceTag } from "./ui";
 
 type Tab = "search" | "recent" | "saved" | "custom";
 type Kind = "all" | "generic" | "branded";
+type Prep = "any" | "raw" | "cooked";
+export type QuickFn = (food: Food, amount: Amount) => void;
 
 // Session cache: repeat searches and re-opened foods are instant.
 const searchCache = new Map<string, { hits: SearchHit[]; total: number }>();
@@ -40,24 +43,95 @@ async function search(q: string, kind: Kind, page: number, signal?: AbortSignal)
   return out;
 }
 
+type Mine = { key: string; food: Food; amount: Amount; kind: "fav" | "recent" | "mine" };
+
+/** A food you already have (favorite / recent / saved): tap to adjust, + to log the usual amount in one tap. */
+function MineRow({ it, onPick, onQuick }: { it: Mine; onPick: (f: Food, a?: Amount) => void; onQuick?: QuickFn }) {
+  const r = resolveAmount(it.food, it.amount);
+  const Icon = it.kind === "fav" ? Star : it.kind === "mine" ? ChefHat : Clock;
+  return (
+    <div className="food-row" role="button" tabIndex={0} onClick={() => onPick(it.food, it.amount)} onKeyDown={(e) => e.key === "Enter" && onPick(it.food, it.amount)}>
+      <div className="icon-tile sm" style={{ color: it.kind === "fav" ? "var(--amber)" : undefined }}>
+        <Icon fill={it.kind === "fav" ? "currentColor" : "none"} />
+      </div>
+      <div className="grow">
+        <div className="title">{it.food.name}</div>
+        <div className="sub ellipsis">
+          {describeAmount(it.food, it.amount)}
+          {it.food.brand ? ` · ${it.food.brand}` : ""}
+        </div>
+      </div>
+      {r.ok && (
+        <div className="kc num">
+          <b>{fmt(r0(r.macros.kcal))}</b>
+          <span>kcal</span>
+        </div>
+      )}
+      {onQuick && r.ok && (
+        <button
+          className="plus-btn"
+          aria-label={`Log ${it.food.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuick(it.food, it.amount);
+          }}
+        >
+          <Plus />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function useMine(): Mine[] {
+  const { data } = useStore();
+  return useMemo(() => {
+    const out: Mine[] = [];
+    const seen = new Set<string>();
+    for (const f of data.favorites) {
+      seen.add(f.id);
+      out.push({ key: "f" + f.id, food: f.food, amount: f.amount, kind: "fav" });
+    }
+    for (const r of recentFoods(data.entries, 40)) {
+      if (seen.has(r.food.id) || r.food.id.startsWith("quick:")) continue;
+      seen.add(r.food.id);
+      out.push({ key: "r" + r.food.id, food: r.food, amount: r.amount, kind: "recent" });
+    }
+    for (const f of data.customFoods) {
+      if (seen.has(f.id)) continue;
+      out.push({ key: "m" + f.id, food: f, amount: defaultAmount(f), kind: "mine" });
+    }
+    return out;
+  }, [data.favorites, data.entries, data.customFoods]);
+}
+
 export function FoodPicker({
   onPick,
+  onQuick,
   allowQuick = true,
   startScan = false,
 }: {
   onPick: (food: Food, amount?: Amount) => void;
+  onQuick?: QuickFn;
   allowQuick?: boolean;
   startScan?: boolean;
 }) {
   const { data, dispatch } = useStore();
-  const recents = recentFoods(data.entries);
-  const [tab, setTab] = useState<Tab>(startScan || !recents.length ? "search" : "recent");
+  const mine = useMine();
+  const [tab, setTab] = useState<Tab>("search");
+  const recentAll: Mine[] = useMemo(
+    () =>
+      recentFoods(data.entries, 30)
+        .filter((r) => !r.food.id.startsWith("quick:"))
+        .map((r) => ({ key: "r" + r.food.id, food: r.food, amount: r.amount, kind: "recent" as const })),
+    [data.entries],
+  );
 
   return (
     <div className="stack">
       <div className="tabs">
         <button className={`tab ${tab === "search" ? "on" : ""}`} onClick={() => setTab("search")}>
-          USDA
+          Search
         </button>
         <button className={`tab ${tab === "recent" ? "on" : ""}`} onClick={() => setTab("recent")}>
           Recent
@@ -70,58 +144,28 @@ export function FoodPicker({
         </button>
       </div>
 
-      {tab === "search" && <UsdaSearch onPick={onPick} startScan={startScan} toCustom={() => setTab("custom")} />}
+      {tab === "search" && <UsdaSearch mine={mine} onPick={onPick} onQuick={onQuick} startScan={startScan} toCustom={() => setTab("custom")} />}
 
       {tab === "recent" && (
         <div>
-          {recents.length === 0 && <div className="empty">Nothing logged yet — search USDA or add a custom food.</div>}
-          {recents.map(({ food, amount }) => (
-            <button key={food.id} className="list-item" onClick={() => onPick(food, amount)}>
-              <div className="icon-tile sm">
-                <Clock />
-              </div>
-              <div className="grow">
-                <div className="ellipsis bold">{food.name}</div>
-                <div className="tiny muted ellipsis">
-                  last: {describeAmount(food, amount)}
-                  {food.brand ? ` · ${food.brand}` : ""}
-                </div>
-              </div>
-              <PrepTag name={food.name} />
-            </button>
+          {recentAll.length === 0 && <div className="empty">Nothing logged yet — search or add a custom food.</div>}
+          {recentAll.map((it) => (
+            <MineRow key={it.key} it={it} onPick={onPick} onQuick={onQuick} />
           ))}
         </div>
       )}
 
       {tab === "saved" && (
         <div>
-          {data.favorites.length > 0 && <div className="label" style={{ margin: "4px 2px" }}>Favorites</div>}
-          {data.favorites.map((f) => (
-            <button key={"fav" + f.id} className="list-item" onClick={() => onPick(f.food, f.amount)}>
-              <div className="icon-tile sm" style={{ color: "var(--amber)" }}>
-                <Star fill="currentColor" />
-              </div>
-              <div className="grow">
-                <div className="ellipsis bold">{f.food.name}</div>
-                <div className="tiny muted ellipsis">usual: {describeAmount(f.food, f.amount)}</div>
-              </div>
-              <SourceTag dataType={f.food.dataType} source={f.food.source} />
-            </button>
-          ))}
-          {data.customFoods.length > 0 && <div className="label" style={{ margin: "12px 2px 4px" }}>My foods &amp; batches</div>}
+          {data.favorites.length > 0 && <div className="eyebrow" style={{ margin: "2px 2px 8px" }}>Favorites</div>}
+          {mine
+            .filter((m) => m.kind === "fav")
+            .map((it) => (
+              <MineRow key={it.key} it={it} onPick={onPick} onQuick={onQuick} />
+            ))}
+          {data.customFoods.length > 0 && <div className="eyebrow" style={{ margin: "14px 2px 8px" }}>My foods, batches &amp; recipes</div>}
           {data.customFoods.map((f) => (
-            <button key={f.id} className="list-item" onClick={() => onPick(f)}>
-              <div className="icon-tile sm">
-                <ChefHat />
-              </div>
-              <div className="grow">
-                <div className="ellipsis bold">{f.name}</div>
-                <div className="tiny muted">
-                  {f.perServing ? `${r0(f.perServing.kcal)} kcal / ${f.servingLabel}` : f.per100g ? `${r0(f.per100g.kcal)} kcal / 100 g` : ""}
-                </div>
-              </div>
-              <SourceTag source={f.source} />
-            </button>
+            <MineRow key={f.id} it={{ key: f.id, food: f, amount: defaultAmount(f), kind: "mine" }} onPick={(food) => onPick(food)} onQuick={onQuick} />
           ))}
           {data.favorites.length === 0 && data.customFoods.length === 0 && (
             <div className="stack">
@@ -141,30 +185,54 @@ export function FoodPicker({
 
 function HitRow({ h, opening, onOpen }: { h: SearchHit; opening: boolean; onOpen: () => void }) {
   return (
-    <button className="list-item" onClick={onOpen} disabled={opening}>
+    <button className="food-row" onClick={onOpen} disabled={opening}>
       <div className="grow">
-        <div className="ellipsis bold">{h.name}</div>
-        <div className="tiny muted ellipsis num">
-          {h.kcal100} kcal · <span className="p">P {h.protein100}</span> <span className="c">C {h.carbs100}</span>{" "}
-          <span className="f">F {h.fat100}</span> <span className="muted">/100 g</span>
-          {h.brand ? ` · ${h.brand}` : ""}
-        </div>
-      </div>
-      {opening ? (
-        <span className="spinner" />
-      ) : (
-        <div className="col" style={{ alignItems: "flex-end", gap: 4 }}>
+        <div className="title">{h.name}</div>
+        {(h.brand || h.serving) && (
+          <div className="sub ellipsis">
+            {h.brand}
+            {h.brand && h.serving ? " · " : ""}
+            {h.serving}
+          </div>
+        )}
+        <div className="pills num">
+          <span className="pill p">P {h.protein100}</span>
+          <span className="pill c">C {h.carbs100}</span>
+          <span className="pill f">F {h.fat100}</span>
           <PrepTag name={h.name} />
           <SourceTag dataType={h.dataType} />
         </div>
-      )}
+      </div>
+      <div className="kc num">
+        {opening ? (
+          <span className="spinner" />
+        ) : (
+          <>
+            <b>{fmt(h.kcal100)}</b>
+            <span>kcal / 100 {h.per ?? "g"}</span>
+          </>
+        )}
+      </div>
     </button>
   );
 }
 
-function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => void; startScan: boolean; toCustom: () => void }) {
+function UsdaSearch({
+  mine,
+  onPick,
+  onQuick,
+  startScan,
+  toCustom,
+}: {
+  mine: Mine[];
+  onPick: (food: Food, amount?: Amount) => void;
+  onQuick?: QuickFn;
+  startScan: boolean;
+  toCustom: () => void;
+}) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<Kind>("all");
+  const [prep, setPrep] = useState<Prep>("any");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -174,11 +242,14 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
   const [scanning, setScanning] = useState(startScan);
   const [scanMsg, setScanMsg] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   async function run(query: string, k: Kind, p: number) {
     if (query.trim().length < 2) {
+      abort.current?.abort();
       setHits([]);
       setTotal(0);
+      setLoading(false);
       return;
     }
     abort.current?.abort();
@@ -193,14 +264,15 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
       setTotal(r.total);
       setPage(p);
     } catch (e) {
-      if (!ac.signal.aborted) setError(e instanceof Error ? e.message : "Search failed");
+      if (!ac.signal.aborted)
+        setError(navigator.onLine === false ? "You're offline — USDA search needs a connection. Your own foods below still work." : e instanceof Error ? e.message : "Search failed");
     } finally {
       if (!ac.signal.aborted) setLoading(false);
     }
   }
 
   useEffect(() => {
-    const t = setTimeout(() => run(q, kind, 1), 280);
+    const t = setTimeout(() => run(q, kind, 1), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, kind]);
@@ -260,6 +332,13 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
     );
   }
 
+  const typed = q.trim().toLowerCase();
+  const words = typed.split(/\s+/).filter(Boolean);
+  const mineMatches = typed.length >= 2 ? mine.filter((m) => words.every((w) => `${m.food.name} ${m.food.brand ?? ""}`.toLowerCase().includes(w))).slice(0, 5) : [];
+  const shown = prep === "any" ? hits : hits.filter((h) => prepState(h.name) === prep);
+  const favs = mine.filter((m) => m.kind === "fav").slice(0, 6);
+  const recents = mine.filter((m) => m.kind === "recent").slice(0, 8);
+
   return (
     <div className="stack">
       <div className="row">
@@ -267,7 +346,7 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
           <Search />
           <input
             className="input"
-            placeholder="Search USDA — chicken breast raw, a brand…"
+            placeholder="Search foods — chicken breast raw, a brand…"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -276,26 +355,42 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
             onKeyDown={(e) => e.key === "Enter" && run(q, kind, 1)}
             autoFocus={!startScan}
             enterKeyHint="search"
+            autoCorrect="off"
           />
         </div>
-        <button className="iconbtn" aria-label="Scan barcode" onClick={() => setScanning(true)}>
+        <button className="iconbtn" style={{ height: 48, width: 48 }} aria-label="Scan barcode" onClick={() => setScanning(true)}>
           <ScanBarcode />
         </button>
       </div>
-      <div className="chips">
-        {(
-          [
-            ["all", "All"],
-            ["generic", "Whole foods"],
-            ["branded", "Branded"],
-          ] as [Kind, string][]
-        ).map(([k, label]) => (
-          <button key={k} className={`chip ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>
-            {label}
-          </button>
-        ))}
-        {loading && <span className="spinner" style={{ alignSelf: "center" }} />}
-      </div>
+
+      {typed.length >= 2 && (
+        <div className="filter-row">
+          {(
+            [
+              ["all", "All"],
+              ["generic", "Whole foods"],
+              ["branded", "Branded"],
+            ] as [Kind, string][]
+          ).map(([k, label]) => (
+            <button key={k} className={`chip ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>
+              {label}
+            </button>
+          ))}
+          <span style={{ width: 1, height: 18, background: "var(--line-2)" }} />
+          {(["raw", "cooked"] as Prep[]).map((p) => (
+            <button key={p} className={`chip ${prep === p ? "on" : ""}`} onClick={() => setPrep(prep === p ? "any" : p)} aria-pressed={prep === p}>
+              {p === "raw" ? "Raw" : "Cooked"}
+            </button>
+          ))}
+          {loading && <span className="spinner" />}
+        </div>
+      )}
+
+      {offline && !error && (
+        <div className="note tiny row">
+          <WifiOff size={15} /> Offline — USDA search is unavailable, but your own foods work.
+        </div>
+      )}
       {scanMsg && (
         <div className="note">
           {scanMsg}
@@ -307,21 +402,55 @@ function UsdaSearch({ onPick, startScan, toCustom }: { onPick: (food: Food) => v
         </div>
       )}
       {error && <div className="error">{error}</div>}
-      <div>
-        {hits.map((h) => (
-          <HitRow key={h.fdcId} h={h} opening={opening === h.fdcId} onOpen={() => open(h.fdcId)} />
-        ))}
-        {!loading && !scanMsg && q.trim().length >= 2 && hits.length === 0 && !error && <div className="empty">No matches.</div>}
-      </div>
+
+      {typed.length < 2 && !scanMsg && (
+        <div>
+          {favs.length > 0 && <div className="eyebrow" style={{ margin: "0 2px 8px" }}>Favorites</div>}
+          {favs.map((it) => (
+            <MineRow key={it.key} it={it} onPick={onPick} onQuick={onQuick} />
+          ))}
+          {recents.length > 0 && <div className="eyebrow" style={{ margin: `${favs.length ? 14 : 0}px 2px 8px` }}>Recent</div>}
+          {recents.map((it) => (
+            <MineRow key={it.key} it={it} onPick={onPick} onQuick={onQuick} />
+          ))}
+          <div className="tiny muted mt">
+            {onQuick && (favs.length > 0 || recents.length > 0) ? "Tap + to log the usual amount in one tap, or tap the food to change it. " : ""}
+            <b>Raw</b> vs <b>cooked</b> matters: if you weigh chicken raw, pick an entry tagged raw.
+          </div>
+        </div>
+      )}
+
+      {mineMatches.length > 0 && (
+        <div>
+          <div className="eyebrow" style={{ margin: "0 2px 8px" }}>Your foods</div>
+          {mineMatches.map((it) => (
+            <MineRow key={it.key} it={it} onPick={onPick} onQuick={onQuick} />
+          ))}
+        </div>
+      )}
+
+      {(shown.length > 0 || (typed.length >= 2 && !loading && !scanMsg && !error)) && (
+        <div>
+          {typed.length >= 2 && !scanMsg && (
+            <div className="group-label">
+              <span className="eyebrow">USDA database</span>
+              {total > 0 && <span className="tiny muted num">{fmt(total)} results</span>}
+            </div>
+          )}
+          {shown.map((h) => (
+            <HitRow key={h.fdcId} h={h} opening={opening === h.fdcId} onOpen={() => open(h.fdcId)} />
+          ))}
+          {!loading && !scanMsg && typed.length >= 2 && shown.length === 0 && !error && (
+            <div className="empty">
+              {hits.length > 0 ? `No ${prep} entries on this page — clear the ${prep} filter or load more.` : "No matches."}
+            </div>
+          )}
+        </div>
+      )}
       {hits.length > 0 && hits.length < total && !scanMsg && (
         <button className="btn block" onClick={() => run(q, kind, page + 1)} disabled={loading}>
           Load more
         </button>
-      )}
-      {!q && !scanMsg && (
-        <div className="tiny muted">
-          Tip: <b>raw</b> vs <b>cooked</b> matters. If you weigh chicken raw, pick an entry tagged raw.
-        </div>
       )}
     </div>
   );
@@ -352,7 +481,7 @@ function CustomTab({
       )}
       {mode === "weigh" ? (
         <CustomFoodForm
-          submitLabel="Next: enter grams eaten"
+          submitLabel="Next: enter amount eaten"
           extra={
             <label className="row small" style={{ cursor: "pointer" }}>
               <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
@@ -361,7 +490,8 @@ function CustomTab({
           }
           onSubmit={(food) => {
             if (save) onSave(food);
-            onPick(food, food.per100g ? { mode: "g", qty: food.servingGrams ? Math.round(food.servingGrams * 10) / 10 : 100 } : { mode: "serving", qty: 1 });
+            const size = food.servingGrams ? Math.round(food.servingGrams * 10) / 10 : 100;
+            onPick(food, food.per100g ? { mode: foodBasis(food) === "ml" ? "ml" : "g", qty: size } : { mode: "serving", qty: 1 });
           }}
         />
       ) : (
@@ -407,7 +537,7 @@ function QuickAdd({ onPick }: { onPick: (food: Food, amount?: Amount) => void })
         </label>
       </div>
       <button
-        className="btn primary block"
+        className="btn primary lg block"
         disabled={!(K > 0)}
         onClick={() =>
           onPick(

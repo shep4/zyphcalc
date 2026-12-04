@@ -19,6 +19,12 @@ export type Food = {
   name: string;
   brand?: string;
   dataType?: string; // USDA data type
+  /**
+   * What "per100g" and "servingGrams" are measured in. "g" (default) = by weight.
+   * "ml" = the label is by volume: per100g holds values per 100 ml and servingGrams is in ml.
+   * Volume foods are logged exactly by ml / fl oz / serving; grams are only ever an estimate.
+   */
+  basis?: "g" | "ml";
   per100g?: Macros;
   perServing?: Macros;
   servingLabel?: string; // e.g. "2/3 cup", "1 container"
@@ -36,10 +42,12 @@ export type BatchIngredient = {
   food: Food;
   amount: Amount;
   grams?: number;
+  ml?: number;
+  est?: string;
   macros: Macros;
 };
 
-export type AmountMode = "g" | "oz" | "serving" | "portion";
+export type AmountMode = "g" | "oz" | "ml" | "floz" | "serving" | "portion";
 
 export type Amount = {
   mode: AmountMode;
@@ -66,6 +74,8 @@ export type LogEntry = {
   food: Food;
   amount: Amount;
   grams?: number; // resolved grams when known
+  ml?: number; // resolved millilitres for volume-based foods
+  est?: string; // set when the amount involved an estimated conversion (explains the assumption)
   macros: Macros;
   createdAt: number;
   updatedAt?: number;

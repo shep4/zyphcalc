@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { mergeData, normalizeData } from "@/lib/core/merge";
 import { SCHEMA_VERSION } from "@/lib/core/types";
-import { avatarKey, ownerKey, redis, redisEnv, SYNC_CODE_RE } from "@/lib/server/redis";
+import { avatarKey, clientHash, ownerKey, redis, redisEnv, SYNC_CODE_RE, withinLimit } from "@/lib/server/redis";
 
 // Cloud copy of one user's log. Identity today = a private sync code (single user).
 // When accounts arrive, ownerKey() takes the authenticated user id — nothing else here changes.
@@ -60,6 +60,12 @@ export async function POST(req: Request) {
     const stored = storedRaw ? normalizeData(JSON.parse(storedRaw)) : null;
     const incoming = body.data != null ? normalizeData(body.data) : null;
     if (body.data != null && !incoming) return NextResponse.json({ error: "Bad data" }, { status: 400 });
+
+    // A code nobody has used before creates a new cloud copy — cap how many one network can create per day,
+    // so the free storage can't be filled by someone scripting random codes.
+    if (!stored && incoming && !(await withinLimit(env, `new:${clientHash(req)}`, 20))) {
+      return NextResponse.json({ error: "Too many new sync codes from this network today. Try again tomorrow." }, { status: 429 });
+    }
 
     let merged = stored;
     if (incoming) merged = stored ? mergeData(stored, incoming) : incoming;

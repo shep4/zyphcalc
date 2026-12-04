@@ -14,7 +14,7 @@ await p.getByRole("button", { name: /Set up a new profile/ }).click();
 await p.getByPlaceholder("Name").fill("Zyph Test");
 await p.getByRole("button", { name: /Next/ }).click();
 await p.getByRole("button", { name: /Start logging/ }).click();
-await p.waitForSelector("text=Calories left");
+await p.waitForSelector(".hero-ring");
 check("header shows initials before photo", (await p.locator("header .avatar-in").innerText()) === "ZT");
 
 // photo before sync → local only
@@ -33,6 +33,7 @@ check("header shows photo", (await p.locator("header .avatar-in img").count()) =
 // turn on sync → uploads
 await p.getByRole("button", { name: "Turn on sync" }).click();
 await p.waitForSelector("text=Photo saved to your profile in the cloud", { timeout: 10000 });
+await p.getByRole("button", { name: "Show sync code" }).click();
 const code = (await p.locator("code").innerText()).trim();
 const keys1 = await R(["KEYS", "zyphcalc:avatar:*"]);
 check("server stored one photo", keys1.length === 1, JSON.stringify(keys1));
@@ -44,7 +45,7 @@ await d2.p.goto(URL);
 await d2.p.getByRole("button", { name: /enter sync code/ }).click();
 await d2.p.getByPlaceholder("zc-…").fill(code);
 await d2.p.getByRole("button", { name: "Restore" }).click();
-await d2.p.waitForSelector("text=Calories left", { timeout: 10000 });
+await d2.p.waitForSelector(".hero-ring", { timeout: 10000 });
 const src2 = await d2.p.locator("header .avatar-in img").getAttribute("src");
 check("2nd device loads photo from server URL", /\/api\/avatar\/[a-f0-9]{32}$/.test(src2 || ""), src2);
 const ok2 = await d2.p.evaluate(async (s) => { const r = await fetch(s); return [r.status, r.headers.get("content-type"), r.headers.get("cache-control")]; }, src2);
@@ -77,7 +78,7 @@ await d2.p.getByRole("button", { name: /Delete all my data/ }).click();
 await d2.p.locator(".sheet input").fill("DELETE");
 await d2.p.getByRole("button", { name: /Permanently delete everything/ }).click();
 await d2.p.waitForSelector("text=Welcome to");
-check("delete-all removes photo from server", (await R(["KEYS", "zyphcalc:avatar:*"])).length === 0 && (await R(["KEYS", "zyphcalc:*"])).length === 0);
+check("delete-all removes photo from server", (await R(["KEYS", "zyphcalc:avatar:*"])).length === 0 && (await R(["KEYS", "zyphcalc:*"])).filter((k) => !k.startsWith("zyphcalc:rl:")).length === 0);
 
 // bad uploads rejected
 const bad = await fetch(URL + "api/avatar", { method: "POST", headers: { "content-type": "application/json", "x-zyphcalc-schema": "2" }, body: JSON.stringify({ code, image: "data:text/html;base64,PHNjcmlwdD4=" }) }).then(r => r.status);
@@ -86,5 +87,5 @@ const nf = await fetch(URL + "api/avatar/../../sync").then(r => r.status);
 check("avatar route rejects bad ids", nf === 404 || nf === 405, String(nf));
 
 console.log(res.join("\n")); console.log(`${res.filter(r => r.startsWith("PASS")).length}/${res.length} passed`); console.log("errors:", errs);
-await p.screenshot({ path: "/home/claude/e2e/shots/v2/photo-targets.png" });
+await p.screenshot({ path: "/home/claude/e2e/shots/v3/photo-targets.png" });
 await b.close();

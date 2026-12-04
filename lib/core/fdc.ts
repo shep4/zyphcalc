@@ -141,15 +141,32 @@ export function portionsFromDetail(d: Any): Portion[] {
   return out;
 }
 
-function brandedServing(d: Any): { label: string; grams: number } | undefined {
+function brandedServing(d: Any): { label: string; size: number; unit: "g" | "ml" } | undefined {
   const size = Number(d?.servingSize);
   const unit = normUnit(d?.servingSizeUnit);
   if (!(size > 0) || !unit) return undefined;
   const hh = String(d?.householdServingFullText ?? "").trim();
-  const base = hh || "1 serving";
-  // grams get shown next to the label by the UI; ml servings are treated as ≈ g (water density)
-  const label = unit === "ml" ? `${base} (${fmtNum(size)} ml)` : base;
-  return { label, grams: size };
+  return { label: hh || "1 serving", size, unit };
+}
+
+/** Nutrition Facts panel values for one serving (branded foods), when FDC provides them. */
+function labelServing(d: Any, fallback: Macros, size: number): Macros | undefined {
+  const L = d?.labelNutrients;
+  const v = (k: string): number | undefined => {
+    const x = Number(L?.[k]?.value);
+    return Number.isFinite(x) && x >= 0 ? x : undefined;
+  };
+  if (!L || v("calories") == null) return undefined;
+  const f = size / 100;
+  return {
+    kcal: v("calories")!,
+    protein: v("protein") ?? fallback.protein * f,
+    carbs: v("carbohydrates") ?? fallback.carbs * f,
+    fat: v("fat") ?? fallback.fat * f,
+    fiber: v("fiber") ?? fallback.fiber * f,
+    sugar: v("sugars") ?? fallback.sugar * f,
+    sodium: v("sodium") ?? fallback.sodium * f,
+  };
 }
 
 /** FDC food (detail or search hit) → zyphcalc Food. */
@@ -174,7 +191,24 @@ export function normalizeFood(d: Any): Food | null {
   const serving = brandedServing(d);
   if (serving) {
     food.servingLabel = serving.label;
-    food.servingGrams = serving.grams;
+    food.servingGrams = serving.size;
+    // FDC states branded nutrients per 100 g, or per 100 ml when the serving is by volume.
+    if (serving.unit === "ml") food.basis = "ml";
+    // Prefer the package label for one serving, so "1 serving" matches what's printed;
+    // per-100 values are then derived from the label so every unit agrees with it.
+    const label = labelServing(d, per100g, serving.size);
+    if (label) {
+      food.perServing = label;
+      food.per100g = {
+        kcal: (label.kcal / serving.size) * 100,
+        protein: (label.protein / serving.size) * 100,
+        carbs: (label.carbs / serving.size) * 100,
+        fat: (label.fat / serving.size) * 100,
+        fiber: (label.fiber / serving.size) * 100,
+        sugar: (label.sugar / serving.size) * 100,
+        sodium: (label.sodium / serving.size) * 100,
+      };
+    }
   }
   return food;
 }
@@ -190,6 +224,7 @@ export type SearchHit = {
   carbs100: number;
   fat100: number;
   serving?: string;
+  per: "g" | "ml"; // values are per 100 g or per 100 ml
 };
 
 export function searchHit(d: Any): SearchHit | null {
@@ -205,6 +240,7 @@ export function searchHit(d: Any): SearchHit | null {
     carbs100: Math.round(f.per100g.carbs * 10) / 10,
     fat100: Math.round(f.per100g.fat * 10) / 10,
     serving: f.servingLabel,
+    per: f.basis === "ml" ? "ml" : "g",
   };
 }
 
