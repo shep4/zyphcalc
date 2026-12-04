@@ -18,6 +18,7 @@ import {
   Repeat,
   ScanBarcode,
   Search,
+  Sparkles,
   Star,
   Sun,
   Sunrise,
@@ -30,6 +31,7 @@ import { waterIn, waterOut, waterSteps } from "@/lib/core/units";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
+import { QuickLog } from "./QuickLog";
 import { WeekCard } from "./Reports";
 import { CalorieDial, useTween } from "./Dial";
 import { Bar, fmt, MacroLine, mealForNow, num, Sheet, useToast } from "./ui";
@@ -159,6 +161,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const [repeat, setRepeat] = useState<Meal | null>(null);
   const [qaMeal, setQaMeal] = useState<Meal>(() => mealForNow());
   const [waterSheet, setWaterSheet] = useState(false);
+  const [quickLogOpen, setQuickLogOpen] = useState(false);
 
   const s = data.settings;
   const t = resolveTargets(s);
@@ -287,6 +290,13 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
               </select>
             </div>
             <div className="hscroll mt">
+              <button className="qa ai" onClick={() => setQuickLogOpen(true)}>
+                <div className="icon-tile sm">
+                  <Sparkles />
+                </div>
+                <div className="name">Say it or snap it</div>
+                <div className="meta">words or a photo</div>
+              </button>
               <button className="qa" onClick={() => setAdding({ meal: qaMeal })}>
                 <div className="icon-tile sm">
                   <Search />
@@ -483,6 +493,8 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
           </div>
         </Sheet>
       )}
+
+      {quickLogOpen && <QuickLog meal={qaMeal} date={date} onClose={() => setQuickLogOpen(false)} />}
 
       {waterSheet && (
         <WaterSheet

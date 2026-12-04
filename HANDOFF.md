@@ -240,6 +240,19 @@ Appearance only — no data, schema, calculation or navigation changes.
 - **Weight.** `HeroSpark` under the 7-day average.
 - **Not built yet.** Photo thumbnails on food rows (planned: only where the user adds one, stored like the profile photo).
 
+## 11e. AI assistant, "Say it or snap it", lookups (Dec 4, 2026)
+
+- **Bring your own key.** `lib/data/ai.ts`. The Claude API key is stored under `zyphcalc:ai` in this device's storage only — not in the synced document, not in backups — and requests go from the browser straight to `https://api.anthropic.com/v1/messages` (header `anthropic-dangerous-direct-browser-access: true`); the zyphcalc server never sees the key, the words or the photo. `provider` is stored so other providers can be added. Models offered: `claude-sonnet-5-5` (default), `claude-haiku-5-5`, `claude-opus-5-5`. `NEXT_PUBLIC_AI_BASE` overrides the API host (tests only).
+- **Settings.** Targets → "AI assistant": paste key → saved + test request; masked display; model picker; remove key; "How do I get a key?" steps.
+- **Say it or snap it** (`components/QuickLog.tsx`, first tile in Quick add). Words (typed, or dictated with the keyboard microphone) and/or one photo → list of foods → **review screen** → confirm. Nothing is logged before the confirm tap.
+  - Without a key: `parseMealText()` in `lib/core/mealtext.ts` (pure, unit-tested) understands "498 grams of beef tenderloin, 200 g rice…", g / kg / oz / lb, and splits ("divide by 2", "with my girlfriend", "half").
+  - With a key: `analyzeMeal()` asks Claude for items only — name, a USDA search phrase, total grams, where the weight came from (`stated` / `scale` / `label` / `estimated` / `missing`), raw/cooked, split. Claude does **not** supply calories; each item is matched to the user's own foods first, then USDA whole foods (`rankHits`), and priced from that entry. Only when USDA has no match is Claude's optional per-100 g figure used, labelled "AI estimate" and saved with an `est` note.
+  - Review: per-item match (changeable), weight (editable; estimated weights are amber), share (All / ½ / ⅓ / ¼), meal, totals, remove item. If Claude can't be reached or rejects the key, the words are parsed locally and the reason is shown.
+  - Photos are downsized to 1280 px JPEG on the device before sending.
+- **Custom food lookup.** `MacroLookup` in `CustomFoodForm.tsx`: "Don't know the macros?" searches USDA for the typed name and fills per-100 g values.
+- **Water.** Steps +4 / +8 / +16 oz (+125 / +250 / +500 ml) and a custom-amount sheet.
+- **Tests.** 63 unit; e2e adds `ai.mjs` (35 checks) with `ai-mock.mjs` standing in for the Claude API on port 4030. The real Claude API has not been exercised by the tests.
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.

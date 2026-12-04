@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Award, Check, ChevronDown, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Target, Trash2, Upload } from "lucide-react";
+import { Award, Check, ChevronDown, Cloud, CloudOff, Copy, Download, Flame, History, RotateCcw, Shield, Sparkles, Target, Trash2, Upload } from "lucide-react";
 import { achievements, streak, weightStats } from "@/lib/core/insights";
 import { addDays, estimateMaintenance, localDateStr, parseDate, r0, r1, resolveTargets } from "@/lib/core/nutrition";
 import { waterIn, waterOut, weightIn, weightOut } from "@/lib/core/units";
 import type { AppData } from "@/lib/core/types";
 import { fetchRestorePoint, listRestorePoints, newSyncCode } from "@/lib/data/cloud";
 import { listSnapshots } from "@/lib/data/localStore";
+import { AI_MODELS, DEFAULT_MODEL, loadAi, looksLikeKey, maskKey, saveAi, testAi, type AiConfig } from "@/lib/data/ai";
 import { useStore, validateData } from "@/lib/data/store";
 import { Bar, fmt, num, Sheet, useToast } from "./ui";
 import { Avatar } from "./Avatar";
@@ -24,6 +25,7 @@ export function Settings() {
           <ProgressCard />
         </div>
         <div className="stagger">
+          <AiCard />
           <SyncCard />
           <DataCard />
           <PrivacyCard />
@@ -395,6 +397,126 @@ function ProgressCard() {
 
 // ---------------------------------------------------------------------------
 
+function AiCard() {
+  const toast = useToast();
+  const [cfg, setCfg] = useState<AiConfig | null>(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [help, setHelp] = useState(false);
+  useEffect(() => setCfg(loadAi()), []);
+
+  async function check(c: AiConfig) {
+    setBusy(true);
+    setStatus(null);
+    try {
+      await testAi(c);
+      setStatus({ ok: true, text: "Key works — Claude answered." });
+    } catch (e) {
+      setStatus({ ok: false, text: e instanceof Error ? e.message : "The test failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const typed = key.trim();
+
+  return (
+    <div className="card stack">
+      <div className="row">
+        <div className="icon-tile" style={cfg ? { color: "var(--green)" } : undefined}>
+          <Sparkles />
+        </div>
+        <div className="grow">
+          <h3>AI assistant</h3>
+          <div className="tiny muted">{cfg ? `On — Claude, key ${maskKey(cfg.key)}` : "Off — add your own Claude API key to log from a photo"}</div>
+        </div>
+      </div>
+
+      {cfg ? (
+        <>
+          <label className="field">
+            <span>Model</span>
+            <select
+              className="input"
+              value={cfg.model}
+              aria-label="AI model"
+              onChange={(e) => {
+                const next = { ...cfg, model: e.target.value };
+                saveAi(next);
+                setCfg(next);
+                setStatus(null);
+              }}
+            >
+              {AI_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.hint})
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn soft grow" disabled={busy} onClick={() => void check(cfg)}>
+              {busy ? "Testing…" : "Test the key"}
+            </button>
+            <button
+              className="btn danger"
+              onClick={() => {
+                saveAi(null);
+                setCfg(null);
+                setKey("");
+                setStatus(null);
+                toast("API key removed from this device");
+              }}
+            >
+              <Trash2 /> Remove key
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="field">
+            <span>Claude API key</span>
+            <input className="input" type="password" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" aria-label="Claude API key" />
+          </label>
+          {typed.length > 0 && !looksLikeKey(typed) && <div className="tiny warn">That doesn&apos;t look like a Claude API key — they start with sk-ant-.</div>}
+          <button
+            className="btn primary lg block"
+            disabled={!looksLikeKey(typed) || busy}
+            onClick={() => {
+              const next: AiConfig = { provider: "anthropic", key: typed, model: DEFAULT_MODEL };
+              saveAi(next);
+              setCfg(next);
+              setKey("");
+              toast("Key saved on this device");
+              void check(next);
+            }}
+          >
+            Save key on this device
+          </button>
+          <button className="btn xs ghost muted" onClick={() => setHelp(!help)} aria-expanded={help}>
+            <ChevronDown style={help ? { transform: "rotate(180deg)" } : undefined} /> How do I get a key?
+          </button>
+          {help && (
+            <ol className="tiny dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+              <li>On a computer or phone, open platform.claude.com and sign in (or create a Console account).</li>
+              <li>Buy credit on the Billing page (the minimum is $5). API use is billed separately from a Claude subscription; Max, Ultra and Team plans include monthly API credit you can claim instead.</li>
+              <li>Open the API keys page and choose Create key. Name it “zyphcalc”.</li>
+              <li>Copy the key — it starts with sk-ant- and is shown only once — and paste it here.</li>
+            </ol>
+          )}
+        </>
+      )}
+
+      {status && <div className={`note small ${status.ok ? "ok-note" : "danger"}`}>{status.text}</div>}
+      <div className="tiny muted" style={{ lineHeight: 1.5 }}>
+        The key is stored on this device only: it is not in your sync copy or backup file, and it goes nowhere except Anthropic. A photo or description is sent only when you tap “Work it out”, and nothing is logged until you confirm it.
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
 function ago(t?: number): string {
   if (!t) return "";
   const sec = Math.round((Date.now() - t) / 1000);
@@ -716,7 +838,8 @@ function PrivacyCard() {
         <div className="grow tiny dim" style={{ lineHeight: 1.5 }}>
           Your log is stored on this device and, if sync is on, in one private cloud copy reachable only with your sync code. Your profile
           photo is stored under a random link so it can be shown on your other devices. Food searches go to USDA FoodData Central without any
-          of your data. Nothing is shared or sold.
+          of your data. If you add a Claude API key, the words or photo you choose to analyse go straight from this device to Anthropic; the key
+          itself never leaves this device and is not in your sync copy or backups. Nothing is shared or sold.
         </div>
       </div>
     </div>
