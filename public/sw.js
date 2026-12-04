@@ -5,7 +5,7 @@ const SHELL = "zc-shell-v1";
 const ASSETS = "zc-assets-v1";
 
 const ASSET_RE = /\/_next\/static\/[A-Za-z0-9_\-./%~[\]@]+\.(?:js|css|woff2?)/g;
-const STATIC_FILES = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
+const STATIC_FILES = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/art/bowl.webp", "/art/berries.webp", "/art/dumbbell.webp", "/art/target.webp"];
 
 async function cacheShell(response) {
   const html = await response.clone().text();

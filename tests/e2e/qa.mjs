@@ -19,7 +19,7 @@ async function page(ctxOpts = phone) {
 const nav = (p, name) => p.locator("nav").getByRole("button", { name, exact: true }).click();
 const entryNames = (p) => p.locator(".entry > .grow > .ellipsis").allTextContents();
 async function heroText(p) {
-  return (await p.locator(".card.hero").first().innerText()).replace(/\n/g, " | ");
+  return (await p.locator(".dash").first().innerText()).replace(/\n/g, " | ");
 }
 
 // ---------- 1. v1 data migrates, targets preserved, no onboarding ----------
@@ -55,7 +55,7 @@ async function heroText(p) {
   await p.waitForSelector(".hero-ring");
   const h = await heroText(p);
   check("v1 data: no onboarding, entry kept", (await entryNames(p)).includes("Oikos Pro Vanilla"));
-  check("v1 data: targets preserved (2,450 / 210 / 70 / 245)", h.includes("of 2,450 kcal") && h.includes("/ 210") && h.includes("/ 245") && h.includes("/ 70"), h.slice(0, 200));
+  check("v1 data: targets preserved (2,450 / 210 / 70 / 245)", h.includes("of 2,450 kcal") && h.includes("192 g left") && h.includes("238 g left") && h.includes("68 g left"), h.slice(0, 200));
   const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("zyphcalc:v1")));
   check("v1 data rewritten as schema v2 with frozen targets", stored.version === 2 && stored.settings.kcal === 2450 && stored.settings.protein === 210 && stored.profile.onboarded === true);
   await ctx.close();
@@ -193,7 +193,7 @@ await p.locator("label", { hasText: "Water" }).locator("input").fill("120");
 await p.getByRole("button", { name: "Save targets" }).click();
 await p.screenshot({ path: `${SHOTS}/m7-targets.png`, fullPage: true });
 await nav(p, "Log");
-check("fiber & water targets show on Log", (await p.locator(".card.hero").innerText()).includes("/ 38 g") && (await p.locator(".card", { hasText: "Water" }).innerText()).includes("/ 120"));
+check("fiber & water targets show on Log", (await p.locator(".dash").innerText()).includes("/ 38 g") && (await p.locator(".card", { hasText: "Water" }).innerText()).includes("/ 120"));
 
 // ---------- 9. weight ----------
 await p.evaluate(() => {
@@ -231,7 +231,7 @@ await p.getByRole("button", { name: "Close" }).click();
 await p.getByRole("button", { name: "Previous day", exact: true }).click();
 check("previous day shows historical entry", (await entryNames(p)).includes("seed"));
 await p.getByRole("button", { name: "Today", exact: true }).click();
-check("Today button returns", (await p.locator(".card.hero").innerText()).length > 0 && !(await entryNames(p)).includes("seed"));
+check("Today button returns", (await p.locator(".dash").innerText()).length > 0 && !(await entryNames(p)).includes("seed"));
 
 // ---------- 11. sync + second device + restore points ----------
 await nav(p, "Targets");

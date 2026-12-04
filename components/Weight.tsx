@@ -225,6 +225,33 @@ function Chart({ pts, goal, unit, unitLabel }: { pts: Pt[]; goal?: number; unit:
   );
 }
 
+/** The last dozen 7-day averages as a quiet line under the headline number. */
+function HeroSpark({ values }: { values: number[] }) {
+  const W = 320;
+  const H = 46;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const pts = values.map((v, i): [number, number] => [6 + (i / (values.length - 1)) * (W - 12), 8 + (1 - (v - lo) / Math.max(0.05, hi - lo)) * (H - 16)]);
+  const end = pts[pts.length - 1];
+  return (
+    <svg className="hero-spark" viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      <defs>
+        <linearGradient id="hsp" gradientUnits="userSpaceOnUse" x1="0" x2={W} y1="0" y2="0">
+          <stop offset="0" stopColor="#22e3f2" />
+          <stop offset="0.6" stopColor="#3b9bff" />
+          <stop offset="1" stopColor="#9a6bff" />
+        </linearGradient>
+      </defs>
+      <path d={smooth(pts)} fill="none" stroke="url(#hsp)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 5px rgba(56,170,255,0.7))" }} />
+      {pts.map((q, i) => (
+        <circle key={i} cx={q[0]} cy={q[1]} r={i === pts.length - 1 ? 0 : 2.6} fill="#5fd4ff" />
+      ))}
+      <circle cx={end[0]} cy={end[1]} r={7} fill="#3b9bff" opacity={0.3} />
+      <circle cx={end[0]} cy={end[1]} r={3.6} fill="#fff" />
+    </svg>
+  );
+}
+
 function MaintenanceCard({ m, p }: { m: Maintenance; p: Profile }) {
   const u = p.weightUnit;
   return (
@@ -391,6 +418,7 @@ export function Weight() {
               )}
             </div>
 
+            {series.length >= 3 && <HeroSpark values={series.slice(-12).map((x) => weightOut(x.avg, p))} />}
             {series.length === 0 && (
               <div className="small dim" style={{ marginTop: 12, lineHeight: 1.45 }}>
                 Your first morning weigh-in starts the trend. After a week you get a 7-day average, a weekly rate{ws.goal != null ? ` and a projected date for ${W(ws.goal)} ${u}` : ""}.

@@ -230,6 +230,16 @@ No new data, schema or services — presentation, phone fit and verification onl
 - **Search order.** `rankHits()` in `lib/core/fdc.ts` re-orders each page of whole-food results so the plain food leads ("oats" → "Oats, raw", not "Oat milk"); values are untouched. The All view now asks USDA for 25 whole foods + 15 branded per page.
 - **Tests.** 57 unit; e2e: `qa.mjs` (41), `polish.mjs` (26), `photo.mjs` (17), `verify.mjs` (36: meal-prep maths by hand, edit/delete, weight history, persistence, what leaves the device, backup, recovery), `mobile.mjs` (100: four iPhone sizes with simulated safe areas), `scan.mjs`. `shots.mjs` takes `SEED=full|few|empty`, `DEVICES=phone,small,desktop`.
 
+## 11d. 2.3 "midnight" visual pass (Dec 4, 2026)
+
+Appearance only — no data, schema, calculation or navigation changes.
+
+- **Tokens.** The "2.3 midnight" block at the end of `app/globals.css` redefines the `:root` colours (navy surfaces, cyan/blue/violet accents, `--edge` gradient for card borders, `--shadow` with an outer glow). The ambient background is on `<html>`; `<body>` is transparent so photo layers with `z-index: -1` sit between the background and the content.
+- **Photography.** `public/art/{bowl,berries,dumbbell,target}.webp` (about 590 px wide each — replace with larger files of the same name for sharper results; no code change). `.dash-art` places the bowl so its centre is under the dial at any width; `.page-art` (rendered in `App.tsx` for Foods / Weight / Targets) sits behind the header. All four are in the service worker's cache list.
+- **Log.** `.dash` wrapper (no card chrome): dial on the photo with a dark centre disc (`Dial.tsx` geometry), macro tiles with a 10-step meter (each step = 10% of target), "Calories by meal" bar measured against the day's target, meals table + fibre/sugar/sodium in one card.
+- **Weight.** `HeroSpark` under the 7-day average.
+- **Not built yet.** Photo thumbnails on food rows (planned: only where the user adds one, stored like the profile photo).
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.

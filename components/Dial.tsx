@@ -42,12 +42,13 @@ export function CountUp({ value, digits = 0, ms = 700 }: { value: number; digits
   return <>{fmt(v, digits)}</>;
 }
 
-const S = 264; // viewBox
+const S = 236; // viewBox
 const R = S / 2;
-const CAL_R = 84;
-const CAL_W = 20;
-const MACRO_W = 6;
-const MACRO_R = [128, 117.5, 107];
+const DISC_R = 80; // dark centre the numbers sit on (keeps them readable over the photo)
+const CAL_R = 89.5;
+const CAL_W = 13;
+const MACRO_W = 4.2;
+const MACRO_R = [115.5, 108.8, 102.1];
 
 function dash(r: number, f: number) {
   const c = 2 * Math.PI * r;
@@ -59,7 +60,7 @@ function MacroArc({ r, value, color, delay }: { r: number; value: number; color:
   const hit = value >= 1;
   return (
     <g>
-      <circle cx={R} cy={R} r={r} fill="none" stroke="rgba(255,255,255,0.055)" strokeWidth={MACRO_W} />
+      <circle cx={R} cy={R} r={r} fill="none" stroke="rgba(150,180,255,0.16)" strokeWidth={MACRO_W} />
       {f > 0.004 && <circle cx={R} cy={R} r={r} fill="none" stroke={color} strokeWidth={MACRO_W} strokeLinecap="round" opacity={hit ? 1 : 0.92} {...dash(r, f)} />}
     </g>
   );
@@ -99,16 +100,16 @@ export function CalorieDial({ eaten, target, macros }: { eaten: number; target: 
       <svg viewBox={`0 0 ${S} ${S}`} aria-hidden>
         <defs>
           <linearGradient id={`${id}a`} gradientUnits="userSpaceOnUse" x1={R + CAL_R} y1={R} x2={R - CAL_R} y2={R}>
-            <stop offset="0" stopColor="#2dd4bf" />
-            <stop offset="0.5" stopColor="#60a5fa" />
-            <stop offset="1" stopColor="#a78bfa" />
+            <stop offset="0" stopColor="#22e3f2" />
+            <stop offset="0.55" stopColor="#3b9bff" />
+            <stop offset="1" stopColor="#9a6bff" />
           </linearGradient>
           <linearGradient id={`${id}o`} gradientUnits="userSpaceOnUse" x1={R + CAL_R} y1={R} x2={R - CAL_R} y2={R}>
             <stop offset="0" stopColor="#fbbf24" />
             <stop offset="1" stopColor="#f87171" />
           </linearGradient>
           <filter id={`${id}g`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" />
+            <feGaussianBlur stdDeviation="4.5" />
           </filter>
         </defs>
         <g transform={`rotate(-90 ${R} ${R})`}>
@@ -116,18 +117,13 @@ export function CalorieDial({ eaten, target, macros }: { eaten: number; target: 
             <MacroArc key={m.label} r={MACRO_R[i]} value={m.target > 0 ? m.value / m.target : 0} color={m.color} delay={120 + i * 90} />
           ))}
 
-          {/* calorie track with quarter marks */}
-          <circle cx={R} cy={R} r={CAL_R} fill="none" stroke="rgba(255,255,255,0.065)" strokeWidth={CAL_W} />
-          {[0.25, 0.5, 0.75].map((q) => {
-            const qa = q * 2 * Math.PI;
-            const r1 = CAL_R + CAL_W / 2 + 3.5;
-            const r2 = CAL_R + CAL_W / 2 + 6.5;
-            return <line key={q} x1={R + r1 * Math.cos(qa)} y1={R + r1 * Math.sin(qa)} x2={R + r2 * Math.cos(qa)} y2={R + r2 * Math.sin(qa)} stroke="rgba(255,255,255,0.22)" strokeWidth={1.6} strokeLinecap="round" />;
-          })}
-
+          {/* dark centre disc + calorie track */}
+          <circle cx={R} cy={R} r={DISC_R} fill="rgba(3,8,24,0.86)" stroke="rgba(120,170,255,0.22)" strokeWidth={1} />
+          <circle cx={R} cy={R} r={CAL_R} fill="none" stroke="rgba(6,12,32,0.78)" strokeWidth={CAL_W} />
+          <circle cx={R} cy={R} r={CAL_R} fill="none" stroke="rgba(130,170,255,0.13)" strokeWidth={CAL_W} />
           {/* soft glow under the progress arc */}
           {f > 0.01 && (
-            <circle cx={R} cy={R} r={CAL_R} fill="none" stroke={f > 1 ? `url(#${id}o)` : `url(#${id}a)`} strokeWidth={CAL_W - 4} strokeLinecap="round" opacity={0.55} filter={`url(#${id}g)`} {...dash(CAL_R, f > 1 ? lap : f)} />
+            <circle cx={R} cy={R} r={CAL_R} fill="none" stroke={f > 1 ? `url(#${id}o)` : `url(#${id}a)`} strokeWidth={CAL_W - 2} strokeLinecap="round" opacity={0.75} filter={`url(#${id}g)`} {...dash(CAL_R, f > 1 ? lap : f)} />
           )}
           {f > 0.004 && <circle cx={R} cy={R} r={CAL_R} fill="none" stroke={`url(#${id}a)`} strokeWidth={CAL_W} strokeLinecap="round" opacity={f > 1 ? 0.42 : 1} {...dash(CAL_R, Math.min(1, f))} />}
           {lap > 0.002 && (
@@ -139,7 +135,8 @@ export function CalorieDial({ eaten, target, macros }: { eaten: number; target: 
           {/* head marker */}
           {f > 0.012 && (
             <g>
-              <circle cx={hx} cy={hy} r={CAL_W / 2 - 4.5} fill="#ffffff" opacity={0.96} />
+              <circle cx={hx} cy={hy} r={CAL_W / 2 + 1.5} fill={lap > 0 ? "#f59e0b" : "#22d3ee"} opacity={0.55} />
+              <circle cx={hx} cy={hy} r={CAL_W / 2 - 2.6} fill="#ffffff" />
             </g>
           )}
         </g>

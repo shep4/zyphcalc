@@ -132,6 +132,7 @@ function Inner() {
   return (
     <>
       <div className="shell">
+        {ready && !needsOnboarding && view !== "today" && <div key={view} className={`page-art ${view}`} aria-hidden />}
         <header className="topbar">
           <div className="logo">
             <div className="logo-mark">Z</div>
