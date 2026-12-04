@@ -94,9 +94,9 @@ export function BarcodeScanner({ onCode }: { onCode: (code: string) => void }) {
 /** Variants FDC might store a code under (UPC-A 12, EAN-13, GTIN-14). */
 export function barcodeVariants(code: string): string[] {
   const d = code.replace(/\D/g, "");
-  const out = new Set<string>([d]);
+  // USDA's branded data mostly stores GTIN-14 (zero-padded) — try that first, then shorter forms.
+  const out = new Set<string>([d.padStart(14, "0"), d]);
   if (d.length === 13 && d.startsWith("0")) out.add(d.slice(1));
   if (d.length === 12) out.add("0" + d);
-  out.add(d.padStart(14, "0"));
   return [...out];
 }
