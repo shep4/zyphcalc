@@ -29,6 +29,13 @@ const oil = {
   ],
   labelNutrients: { calories: { value: 120 }, fat: { value: 14 }, protein: { value: 0 }, carbohydrates: { value: 0 } },
 };
+const salmon = {
+  fdcId: 175167, dataType: "SR Legacy", description: "Fish, salmon, Atlantic, farmed, raw",
+  foodNutrients: [
+    { nutrientId: 1003, unitName: "G", value: 20.4 }, { nutrientId: 1004, unitName: "G", value: 13.4 },
+    { nutrientId: 1005, unitName: "G", value: 0 }, { nutrientId: 1008, unitName: "KCAL", value: 208 },
+  ],
+};
 const toSearch = (f) => ({
   ...f,
   foodNutrients: f.foodNutrients.map((n) => n.nutrient ? { nutrientId: n.nutrient.id, nutrientNumber: n.nutrient.number, unitName: n.nutrient.unitName.toUpperCase(), value: n.amount } : n),
@@ -42,12 +49,13 @@ http.createServer((req, res) => {
     if (req.url.startsWith("/foods/search")) {
       const b = JSON.parse(body || "{}");
       const isOil = /oil/i.test(b.query || "");
-      const foods = b.dataType?.includes("Branded") ? [toSearch(isOil ? oil : branded)] : isOil ? [] : [toSearch(chicken)];
+      const isSalmon = /salmon/i.test(b.query || "");
+      const foods = isSalmon ? (b.dataType?.includes("Branded") ? [] : [toSearch(salmon), toSearch(chicken)]) : b.dataType?.includes("Branded") ? [toSearch(isOil ? oil : branded)] : isOil ? [] : [toSearch(chicken)];
       return res.end(JSON.stringify({ totalHits: foods.length, foods }));
     }
     const m = req.url.match(/^\/food\/(\d+)/);
     if (m) {
-      const f = [chicken, branded, oil].find((x) => String(x.fdcId) === m[1]);
+      const f = [chicken, branded, oil, salmon].find((x) => String(x.fdcId) === m[1]);
       if (!f) { res.statusCode = 404; return res.end("{}"); }
       return res.end(JSON.stringify(f));
     }

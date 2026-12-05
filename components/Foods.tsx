@@ -7,6 +7,7 @@ import { buildBatch, defaultAmount, describeAmount, foodBasis, localDateStr, par
 import { batchStats, foodHistory } from "@/lib/core/insights";
 import { uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
+import { artForFood, FoodThumb } from "./Art";
 import { AmountEditor } from "./AmountEditor";
 import { CustomFoodForm } from "./CustomFoodForm";
 import { Bar, fmt, MacroLine, MacroPreview, mealForNow, num, PrepTag, Sheet, useToast } from "./ui";
@@ -94,7 +95,7 @@ export function Foods() {
     const m = (f.perServing ?? f.per100g)!;
     return (
       <div key={f.id} {...rowProps(() => (f.source === "batch" ? setBatch({ food: f, kind: isRecipe ? "recipe" : "prep" }) : setLabel(f)))}>
-        <div className="icon-tile sm">{f.source === "batch" ? <BookOpen /> : <UtensilsCrossed />}</div>
+        <FoodThumb art={artForFood(f)} fallback={<div className="icon-tile sm">{f.source === "batch" ? <BookOpen /> : <UtensilsCrossed />}</div>} />
         <div className="grow">
           <div className="title">{f.name}</div>
           <div className="sub">
@@ -226,9 +227,14 @@ export function Foods() {
                 const gone = leftN <= 0.05;
                 return (
                   <div key={f.id} {...rowProps(() => setBatch({ food: f, kind: "prep" }))} className={`food-row prep ${gone ? "gone" : ""}`}>
-                    <div className="icon-tile sm">
-                      <Package />
-                    </div>
+                    <FoodThumb
+                      art={artForFood(f)}
+                      fallback={
+                        <div className="icon-tile sm">
+                          <Package />
+                        </div>
+                      }
+                    />
                     <div className="grow">
                       <div className="title">{f.name}</div>
                       <div className="sub num">
@@ -275,9 +281,14 @@ export function Foods() {
                 const r = resolveAmount(f.food, f.amount);
                 return (
                   <div key={f.id} {...rowProps(() => setFavEdit(f.id))}>
-                    <div className="icon-tile sm" style={{ color: "var(--amber)" }}>
-                      <Star fill="currentColor" />
-                    </div>
+                    <FoodThumb
+                      art={artForFood(f.food)}
+                      fallback={
+                        <div className="icon-tile sm" style={{ color: "var(--amber)" }}>
+                          <Star fill="currentColor" />
+                        </div>
+                      }
+                    />
                     <div className="grow">
                       <div className="title">{f.food.name}</div>
                       <div className="sub">usual: {describeAmount(f.food, f.amount)}</div>
@@ -342,9 +353,14 @@ export function Foods() {
               </div>
               {hist.slice(0, 5).map((h) => (
                 <div key={h.food.id} {...rowProps(() => setLog({ food: h.food, amount: h.lastEntry.amount }))}>
-                  <div className="icon-tile sm">
-                    <Clock />
-                  </div>
+                  <FoodThumb
+                    art={artForFood(h.food)}
+                    fallback={
+                      <div className="icon-tile sm">
+                        <Clock />
+                      </div>
+                    }
+                  />
                   <div className="grow">
                     <div className="title">{h.food.name}</div>
                     <div className="sub num">

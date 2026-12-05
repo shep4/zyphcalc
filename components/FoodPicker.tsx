@@ -6,6 +6,7 @@ import type { Amount, Food } from "@/lib/core/types";
 import type { SearchHit } from "@/lib/core/fdc";
 import { prepState } from "@/lib/core/insights";
 import { atwaterKcal, defaultAmount, describeAmount, foodBasis, r0, resolveAmount } from "@/lib/core/nutrition";
+import { artForFood, artForName, FoodThumb } from "./Art";
 import { getFood, searchFoods as search } from "@/lib/data/usda";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { BarcodeScanner, barcodeVariants } from "./BarcodeScanner";
@@ -27,9 +28,14 @@ function MineRow({ it, onPick, onQuick }: { it: Mine; onPick: (f: Food, a?: Amou
   const Icon = it.kind === "fav" ? Star : it.kind === "mine" ? ChefHat : Clock;
   return (
     <div className="food-row" role="button" tabIndex={0} onClick={() => onPick(it.food, it.amount)} onKeyDown={(e) => e.key === "Enter" && onPick(it.food, it.amount)}>
-      <div className="icon-tile sm" style={{ color: it.kind === "fav" ? "var(--amber)" : undefined }}>
-        <Icon fill={it.kind === "fav" ? "currentColor" : "none"} />
-      </div>
+      <FoodThumb
+        art={artForFood(it.food)}
+        fallback={
+          <div className="icon-tile sm" style={{ color: it.kind === "fav" ? "var(--amber)" : undefined }}>
+            <Icon fill={it.kind === "fav" ? "currentColor" : "none"} />
+          </div>
+        }
+      />
       <div className="grow">
         <div className="title">{it.food.name}</div>
         <div className="sub ellipsis">
@@ -175,6 +181,7 @@ export function FoodPicker({
 function HitRow({ h, opening, onOpen }: { h: SearchHit; opening: boolean; onOpen: () => void }) {
   return (
     <button className="food-row" onClick={onOpen} disabled={opening}>
+      <FoodThumb art={artForName(h.name)} fallback={null} />
       <div className="grow">
         <div className="title">{h.name}</div>
         {(h.brand || h.serving) && (

@@ -1,0 +1,23 @@
+[
+ {
+  "id": "FOODS_0001",
+  "section": "foods",
+  "alt": "Grilled salmon with quinoa, broccoli, avocado and tomatoes in a dark bowl",
+  "tags": [
+   "salmon",
+   "quinoa",
+   "broccoli",
+   "avocado",
+   "tomato",
+   "meal-bowl"
+  ],
+  "w": 1536,
+  "h": 1024,
+  "focus": [
+   50,
+   55
+  ],
+  "thumb": "/art/lib/FOODS_0001-t.webp",
+  "image": "/art/lib/FOODS_0001-m.webp"
+ }
+]

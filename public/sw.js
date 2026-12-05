@@ -78,7 +78,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(pageNetworkFirst(req));
     return;
   }
-  if (url.pathname.startsWith("/_next/static/") || STATIC_FILES.includes(url.pathname)) {
+  // build assets, icons and pictures: cached the first time they are used, then served from the device
+  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/art/") || STATIC_FILES.includes(url.pathname)) {
     event.respondWith(assetCacheFirst(req));
   }
 });

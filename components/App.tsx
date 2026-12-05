@@ -9,6 +9,7 @@ import { Avatar } from "./Avatar";
 import { Foods } from "./Foods";
 import { Onboarding } from "./Onboarding";
 import { Settings } from "./Settings";
+import { useFoodsHeaderArt } from "./Art";
 import { Today } from "./Today";
 import { ToastProvider } from "./ui";
 import { Weight } from "./Weight";
@@ -58,6 +59,7 @@ function greeting(name: string) {
 function Inner() {
   const { ready, save, data, sync } = useStore();
   const [view, setView] = useState<View>("today");
+  const headerArt = useFoodsHeaderArt(view === "foods");
   const [date, setDate] = useState(() => localDateStr());
 
   // If the app sits open past midnight while showing "today", follow the new day.
@@ -132,7 +134,14 @@ function Inner() {
   return (
     <>
       <div className="shell">
-        {ready && !needsOnboarding && view !== "today" && <div key={view} className={`page-art ${view}`} aria-hidden />}
+        {ready && !needsOnboarding && view !== "today" && (
+          <div
+            key={view + (headerArt ? headerArt.id : "")}
+            className={`page-art ${view}${headerArt ? " lib" : ""}`}
+            style={headerArt ? { backgroundImage: `url(${headerArt.image})`, backgroundPosition: `${headerArt.focus[0]}% ${headerArt.focus[1]}%` } : undefined}
+            aria-hidden
+          />
+        )}
         <header className="topbar">
           <div className="logo">
             <div className="logo-mark">Z</div>

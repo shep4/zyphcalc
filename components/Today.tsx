@@ -31,6 +31,7 @@ import { waterIn, waterOut, waterSteps } from "@/lib/core/units";
 import { recentFoods, uid, useStore } from "@/lib/data/store";
 import { AddFlow } from "./AddFlow";
 import { AmountEditor } from "./AmountEditor";
+import { useTodayArt } from "./Art";
 import { QuickLog } from "./QuickLog";
 import { WeekCard } from "./Reports";
 import { CalorieDial, useTween } from "./Dial";
@@ -162,6 +163,7 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
   const [qaMeal, setQaMeal] = useState<Meal>(() => mealForNow());
   const [waterSheet, setWaterSheet] = useState(false);
   const [quickLogOpen, setQuickLogOpen] = useState(false);
+  const art = useTodayArt(date);
 
   const s = data.settings;
   const t = resolveTargets(s);
@@ -215,7 +217,12 @@ export function Today({ date, setDate }: { date: string; setDate: (d: string) =>
           {/* ---- hero: the dial floats on the photo; tiles and the meal split sit below ---- */}
           <div className="dash">
             <div className="dash-hero hero-ring">
-              <div className="dash-art" aria-hidden />
+              {/* a picture from the 01_TODAY set when there is one for this day; the built-in bowl otherwise */}
+              <div
+                className={`dash-art ${art ? (art.ready ? "lib" : "lib loading") : ""}`}
+                style={art && art.ready ? { backgroundImage: `url(${art.item.image})`, backgroundPosition: `${art.item.focus[0]}% ${art.item.focus[1]}%` } : undefined}
+                aria-hidden
+              />
               <CalorieDial
                 eaten={total.kcal}
                 target={t.kcal}

@@ -772,3 +772,16 @@ body { background: transparent; }
 
 /* search: "can't find the exact one?" */
 .cant-find { border: 1px dashed var(--line-2); border-radius: 18px; padding: 14px; background: rgba(120, 160, 255, 0.04); }
+
+/* image library */
+.food-thumb { width: 52px; height: 52px; flex: none; border-radius: 15px; overflow: hidden; border: 1px solid rgba(110, 185, 255, 0.36); background: linear-gradient(160deg, rgba(34, 211, 238, 0.16), rgba(165, 107, 245, 0.16)); box-shadow: 0 6px 16px -8px #000, 0 0 16px -8px rgba(56, 150, 246, 0.9); display: block; }
+.food-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* a 01_TODAY picture: the box is centred on the dial and the picture covers it, positioned by its focus point */
+.dash-art.lib { top: calc(132px - var(--w) * 0.62); height: calc(var(--w) * 1.24); background-size: cover; background-repeat: no-repeat; }
+.dash-art.lib.loading { background-image: none; }
+/* Foods header from the 02_FOODS set: the whole picture as a soft vignette in the top-right corner, centred on its
+   focus point, fading out before it reaches the title and the search field */
+.page-art.foods.lib { left: auto; right: 0; top: calc(env(safe-area-inset-top) - 30px); width: 262px; height: 226px; background-size: cover; opacity: 0.78; -webkit-mask-image: radial-gradient(50% 50% at 50% 50%, #000 38%, rgba(0, 0, 0, 0.5) 66%, transparent 100%); mask-image: radial-gradient(50% 50% at 50% 50%, #000 38%, rgba(0, 0, 0, 0.5) 66%, transparent 100%); }
+@media (min-width: 900px) {
+  .page-art.foods.lib { left: auto; right: 236px; top: -58px; width: 372px; height: 262px; background-size: cover; opacity: 0.72; }
+}

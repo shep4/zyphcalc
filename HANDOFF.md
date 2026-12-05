@@ -260,6 +260,26 @@ Appearance only — no data, schema, calculation or navigation changes.
 - "Can't find the exact one?" card: Scan barcode / Enter label (opens Custom with the typed name filled in).
 - Tests note: because the search panel stays in the DOM, sheet row selectors in the e2e suites use `visible=true`.
 
+
+## 11g. Image library (Dec 5, 2026)
+
+Source pictures live in `art-src/` (originals, untouched) with `art-src/manifest.csv`; `npm run art` (`scripts/art.mjs`,
+uses the `sharp` that Next already installs) writes web copies to `public/art/lib/` and the index `lib/data/art.json`.
+All three are committed; the deploy does not process images. `art-src/README.md` explains how to add a batch.
+
+- **Folders decide use.** `01_TODAY/` = Log-screen background, one per calendar day (`todayArtFor`: stable date → picture
+  walk in id order, never yesterday's picture or its `rotation_group`; today's choice is kept in `zyphcalc:art` on the
+  device). `02_FOODS/` = thumbnails on food rows (Foods tab, picker lists, USDA results) and the Foods header picture.
+- **Matching rule** (`lib/core/art.ts → foodArtFor`): a food gets a picture only if its name contains the picture's
+  first tag, or two or more of its tags. One loose tag never matches. Recipes/batches are matched on ingredient names too.
+- **Fallbacks.** No picture for a food → the row's normal icon. File fails to load → icon / built-in berries / built-in
+  bowl. `01_TODAY` empty → built-in bowl (the case today: batch 01 held one Foods image and no Today images).
+- Pictures are not user data: nothing is stored in the synced document, so no schema change.
+- The service worker now serves everything under `/art/` cache-first (cached on first use, available offline).
+- **Scale limit:** originals are ~3 MB. This layout is for a curated set (tens to low hundreds). Thousands of images
+  need object storage + a CDN and a manifest fetched at run time instead of bundled — not built, needs a decision.
+- Tests: `tests/art.test.ts` (4), `tests/e2e/art.mjs` (16).
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.
