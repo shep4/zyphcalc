@@ -24,7 +24,8 @@ export async function GET(req: Request) {
     let total = 0;
     if (isUpc || type === "branded") {
       const j = await fdcSearch(q, BRANDED_TYPES, 25, page);
-      results = hits(j);
+      // a barcode is an exact lookup; a typed search is re-ordered so product names made of the typed words lead
+      results = isUpc ? hits(j) : rankHits(q, hits(j));
       total = j?.totalHits ?? results.length;
     } else if (type === "generic") {
       const j = await fdcSearch(q, GENERIC_TYPES, 25, page);
@@ -34,7 +35,7 @@ export async function GET(req: Request) {
       // "all": whole foods first, then branded — otherwise brands bury plain "chicken breast"
       const [g, b] = await Promise.all([
         fdcSearch(q, GENERIC_TYPES, 25, page),
-        fdcSearch(q, BRANDED_TYPES, 15, page),
+        fdcSearch(q, BRANDED_TYPES, 20, page),
       ]);
       // whole foods are re-ordered so the plain food leads (USDA often puts a derived product first)
       results = [...rankHits(q, hits(g)), ...hits(b)];

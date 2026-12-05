@@ -208,6 +208,31 @@ await sheet.getByRole("button", { name: /Add to Dinner/ }).click();
 await p.waitForTimeout(400);
 check("logged under the name you typed", (await p.locator(".entry", { hasText: "Steak tenderloin" }).count()) === 1);
 
+// ---------- 9. search: sections, stepping back keeps the search, and the "can't find it" exits ----------
+await p.locator(".card", { has: p.locator("h3", { hasText: "Lunch" }) }).getByRole("button", { name: "Add food" }).click();
+await p.getByPlaceholder(/Search foods/).fill("chicken");
+await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().waitFor();
+const labels = await sheet.locator(".group-label .eyebrow").allInnerTexts();
+check("results are split into whole foods and branded products", labels.some((l) => /whole foods/i.test(l)) && labels.some((l) => /branded products/i.test(l)), labels.join(" | "));
+check("branded rows show the calories in one labelled serving", /= \d+ kcal/.test(await flat(sheet.locator(".food-row", { hasText: "Yogurt" }).first())), await flat(sheet.locator(".food-row", { hasText: "Yogurt" }).first()));
+await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().click();
+await p.getByLabel("Amount").waitFor();
+await sheet.getByRole("button", { name: "Back to results" }).click(); // the X, top right
+await p.waitForTimeout(250);
+check("X on the amount step goes back to the results, not out of the flow", (await sheet.count()) === 1 && (await p.getByPlaceholder(/Search foods/).inputValue()) === "chicken" && (await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().isVisible()));
+await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().click();
+await p.getByLabel("Amount").waitFor();
+await sheet.getByRole("button", { name: "Back", exact: true }).click(); // the arrow, top left
+check("the back arrow does the same", (await p.getByPlaceholder(/Search foods/).inputValue()) === "chicken" && (await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().isVisible()));
+check("a 'can't find the exact one?' card offers barcode and label entry", (await flat(sheet.locator(".cant-find"))).includes("Scan barcode") && (await flat(sheet.locator(".cant-find"))).includes("Enter label"));
+await sheet.locator(".cant-find").getByRole("button", { name: /Enter label/ }).click();
+check("'Enter the label' opens the custom form with the name already typed", (await p.getByPlaceholder("Oikos Pro yogurt").inputValue()) === "Chicken");
+await sheet.getByRole("button", { name: "Search", exact: true }).click();
+check("coming back to Search, the typed search is still there", (await p.getByPlaceholder(/Search foods/).inputValue()) === "chicken" && (await sheet.locator(".food-row", { hasText: "Chicken, broilers" }).first().isVisible()));
+await sheet.getByRole("button", { name: "Close" }).click();
+await p.waitForTimeout(250);
+check("X on the results closes the flow", (await sheet.count()) === 0);
+
 check("no page errors", errs.length === 0, errs.join(" | "));
 await b.close();
 console.log(res.join("\n"));

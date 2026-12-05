@@ -141,8 +141,11 @@ export function CustomFoodForm({
   onSubmit,
   onDelete,
   extra,
+  initialName,
 }: {
   existing?: Food;
+  /** Name to start a new food with (e.g. what was typed into search). */
+  initialName?: string;
   submitLabel: string;
   onSubmit: (f: Food) => void;
   onDelete?: (id: string) => void;
@@ -153,7 +156,7 @@ export function CustomFoodForm({
   const s = (v: number | undefined) => (v == null ? "" : String(r1(v)));
 
   const [basis, setBasis] = useState<Basis>(startBasis);
-  const [name, setName] = useState(existing?.name ?? "");
+  const [name, setName] = useState(existing?.name ?? initialName ?? "");
   const [brand, setBrand] = useState(existing?.brand ?? "");
   const [servingLabel, setServingLabel] = useState(existing?.servingLabel ?? "");
   const [servingGrams, setServingGrams] = useState(s(existing?.servingGrams));

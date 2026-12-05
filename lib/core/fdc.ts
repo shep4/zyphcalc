@@ -224,12 +224,18 @@ export type SearchHit = {
   carbs100: number;
   fat100: number;
   serving?: string;
+  /** Calories in one labelled serving (branded foods) — the number people compare with the package. */
+  servingKcal?: number;
   per: "g" | "ml"; // values are per 100 g or per 100 ml
 };
 
 export function searchHit(d: Any): SearchHit | null {
   const f = normalizeFood(d);
   if (!f || !f.per100g) return null;
+  const unit = f.basis === "ml" ? "ml" : "g";
+  const size = f.servingGrams && f.servingGrams > 0 ? f.servingGrams : undefined;
+  // search results carry no label panel, so one serving is priced from the per-100 values
+  const sk = f.perServing?.kcal ?? (size ? (f.per100g.kcal * size) / 100 : undefined);
   return {
     fdcId: Number(d.fdcId),
     name: f.name,
@@ -239,8 +245,9 @@ export function searchHit(d: Any): SearchHit | null {
     protein100: Math.round(f.per100g.protein * 10) / 10,
     carbs100: Math.round(f.per100g.carbs * 10) / 10,
     fat100: Math.round(f.per100g.fat * 10) / 10,
-    serving: f.servingLabel,
-    per: f.basis === "ml" ? "ml" : "g",
+    serving: f.servingLabel && size && !/\(/.test(f.servingLabel) ? `${f.servingLabel} (${Math.round(size * 10) / 10} ${unit})` : f.servingLabel,
+    servingKcal: sk != null && sk > 0 ? Math.round(sk) : undefined,
+    per: unit,
   };
 }
 
@@ -275,6 +282,8 @@ export function rankHits(query: string, hits: SearchHit[]): SearchHit[] {
       const segs = clean.split(",").map(nameWords).filter((s) => s.length > 0);
       const all = segs.flat();
       const have = new Set(all);
+      // a typed brand counts as matched ("mission corn tortillas") without the brand's words counting as clutter
+      for (const w of nameWords(h.brand ?? "")) have.add(w);
       let s = (q.filter((w) => have.has(w)).length / q.length) * 4;
       const lead = segs[0] ?? [];
       if (lead.length > 0 && lead.every((w) => qSet.has(w))) s += 3;

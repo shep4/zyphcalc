@@ -253,6 +253,13 @@ Appearance only — no data, schema, calculation or navigation changes.
 - **Water.** Steps +4 / +8 / +16 oz (+125 / +250 / +500 ml) and a custom-amount sheet.
 - **Tests.** 63 unit; e2e adds `ai.mjs` (35 checks) with `ai-mock.mjs` standing in for the Claude API on port 4030. The real Claude API has not been exercised by the tests.
 
+## 11f. Search flow (Dec 4, 2026)
+
+- `AddFlow` keeps `FoodPicker` mounted (hidden) while the amount is chosen, and the Search tab stays mounted behind the other tabs, so the typed search, filters and scroll position survive. On the amount step both the X and the back arrow return to the results; X on the results closes the flow (`Sheet` takes a `closeLabel`).
+- "All" results are sectioned: 5 whole foods (expandable to the 25 fetched), then up to 20 branded products. Branded rows show one labelled serving and its calories. Branded results are re-ranked with `rankHits` too (brand words count as matched).
+- "Can't find the exact one?" card: Scan barcode / Enter label (opens Custom with the typed name filled in).
+- Tests note: because the search panel stays in the DOM, sheet row selectors in the e2e suites use `visible=true`.
+
 ## 12. Roadmap (when going public)
 
 1. **Accounts:** add auth (Sign in with Apple on iOS) and swap `ownerKey()` to the user id. The existing user claims their data by signing in from a synced device.

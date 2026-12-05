@@ -58,7 +58,7 @@ for (const [name, w, h, top, bottom] of SIZES) {
   await p.getByRole("button", { name: "Add food" }).first().click(); await p.waitForTimeout(500);
   let s = await p.evaluate(() => { const r = document.querySelector(".sheet").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, w: document.documentElement.scrollWidth - innerWidth, h: innerHeight }; });
   check(`${name} · add sheet fits the screen`, s.top >= 0 && s.bottom <= s.h + 1 && s.w <= 0, JSON.stringify(s));
-  await p.locator(".sheet .food-row").first().click(); await p.waitForTimeout(500);
+  await p.locator(".sheet .food-row").locator("visible=true").first().click(); await p.waitForTimeout(500);
   s = await p.evaluate(() => { const btn = [...document.querySelectorAll(".sheet .btn.primary")].pop().getBoundingClientRect(); const sh = document.querySelector(".sheet").getBoundingClientRect(); return { btnBottom: btn.bottom, btnTop: btn.top, h: innerHeight, shTop: sh.top }; });
   check(`${name} · amount sheet: primary button on screen`, s.btnTop > 0 && s.btnBottom <= s.h, JSON.stringify(s));
   if (name === "iPhone 15") await p.screenshot({ path: `${OUT}/safe-amount.png` });

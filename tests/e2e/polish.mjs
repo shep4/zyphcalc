@@ -99,7 +99,7 @@ await p.evaluate(() => {
 await p.reload();
 await p.waitForSelector(".hero-ring");
 await p.locator(".card", { hasText: "Breakfast" }).getByRole("button", { name: /Repeat a meal/ }).click();
-await p.locator(".sheet .food-row").first().click();
+await p.locator(".sheet .food-row").locator("visible=true").first().click();
 check("repeat a meal copies all its items into today", (await mealCard("Breakfast").locator(".entry").count()) === 2);
 await p.screenshot({ path: `${SHOTS}/p3-log.png`, fullPage: true });
 

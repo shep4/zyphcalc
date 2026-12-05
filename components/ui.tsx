@@ -16,6 +16,7 @@ export function Sheet({
   left,
   right,
   tall,
+  closeLabel = "Close",
 }: {
   title: string;
   onClose: () => void;
@@ -23,6 +24,8 @@ export function Sheet({
   left?: ReactNode;
   right?: ReactNode;
   tall?: boolean;
+  /** What the X does here, for screen readers (e.g. "Back to results" when it steps back instead of closing). */
+  closeLabel?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -66,7 +69,7 @@ export function Sheet({
             <h2 className="ellipsis">{title}</h2>
           </div>
           {right}
-          <button className="iconbtn sm" onClick={onClose} aria-label="Close">
+          <button className="iconbtn sm" onClick={onClose} aria-label={closeLabel}>
             <X />
           </button>
         </div>

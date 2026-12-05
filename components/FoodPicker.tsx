@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChefHat, Clock, Plus, ScanBarcode, Search, Star, WifiOff, X } from "lucide-react";
+import { ChefHat, Clock, Plus, ScanBarcode, Search, Star, Tag, WifiOff, X } from "lucide-react";
 import type { Amount, Food } from "@/lib/core/types";
 import type { SearchHit } from "@/lib/core/fdc";
 import { prepState } from "@/lib/core/insights";
@@ -16,6 +16,8 @@ type Tab = "search" | "recent" | "saved" | "custom";
 type Kind = "all" | "generic" | "branded";
 type Prep = "any" | "raw" | "cooked";
 export type QuickFn = (food: Food, amount: Amount) => void;
+
+const WHOLE_PREVIEW = 5;
 
 type Mine = { key: string; food: Food; amount: Amount; kind: "fav" | "recent" | "mine" };
 
@@ -93,6 +95,7 @@ export function FoodPicker({
   const { data, dispatch } = useStore();
   const mine = useMine();
   const [tab, setTab] = useState<Tab>("search");
+  const [prefill, setPrefill] = useState("");
   const recentAll: Mine[] = useMemo(
     () =>
       recentFoods(data.entries, 30)
@@ -118,7 +121,19 @@ export function FoodPicker({
         </button>
       </div>
 
-      {tab === "search" && <UsdaSearch mine={mine} onPick={onPick} onQuick={onQuick} startScan={startScan} toCustom={() => setTab("custom")} />}
+      {/* kept mounted so the typed search survives a visit to another tab */}
+      <div hidden={tab !== "search"}>
+        <UsdaSearch
+          mine={mine}
+          onPick={onPick}
+          onQuick={onQuick}
+          startScan={startScan}
+          toCustom={(name) => {
+            setPrefill(name ? name.charAt(0).toUpperCase() + name.slice(1) : "");
+            setTab("custom");
+          }}
+        />
+      </div>
 
       {tab === "recent" && (
         <div>
@@ -152,7 +167,7 @@ export function FoodPicker({
         </div>
       )}
 
-      {tab === "custom" && <CustomTab allowTotals={allowQuick} onPick={onPick} onSave={(food) => dispatch({ type: "saveFood", food })} />}
+      {tab === "custom" && <CustomTab key={prefill} initialName={prefill} allowTotals={allowQuick} onPick={onPick} onSave={(food) => dispatch({ type: "saveFood", food })} />}
     </div>
   );
 }
@@ -167,6 +182,7 @@ function HitRow({ h, opening, onOpen }: { h: SearchHit; opening: boolean; onOpen
             {h.brand}
             {h.brand && h.serving ? " · " : ""}
             {h.serving}
+            {h.serving && h.servingKcal ? ` = ${fmt(h.servingKcal)} kcal` : ""}
           </div>
         )}
         <div className="pills num">
@@ -202,9 +218,10 @@ function UsdaSearch({
   onPick: (food: Food, amount?: Amount) => void;
   onQuick?: QuickFn;
   startScan: boolean;
-  toCustom: () => void;
+  toCustom: (name?: string) => void;
 }) {
   const [q, setQ] = useState("");
+  const [moreWhole, setMoreWhole] = useState(false);
   const [kind, setKind] = useState<Kind>("all");
   const [prep, setPrep] = useState<Prep>("any");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -310,6 +327,9 @@ function UsdaSearch({
   const words = typed.split(/\s+/).filter(Boolean);
   const mineMatches = typed.length >= 2 ? mine.filter((m) => words.every((w) => `${m.food.name} ${m.food.brand ?? ""}`.toLowerCase().includes(w))).slice(0, 5) : [];
   const shown = prep === "any" ? hits : hits.filter((h) => prepState(h.name) === prep);
+  const sectioned = kind === "all" && typed.length >= 2 && !scanMsg;
+  const whole = shown.filter((h) => h.dataType !== "Branded");
+  const branded = shown.filter((h) => h.dataType === "Branded");
   const favs = mine.filter((m) => m.kind === "fav").slice(0, 6);
   const recents = mine.filter((m) => m.kind === "recent").slice(0, 8);
 
@@ -325,6 +345,7 @@ function UsdaSearch({
             onChange={(e) => {
               setQ(e.target.value);
               setScanMsg(null);
+              setMoreWhole(false);
             }}
             onKeyDown={(e) => e.key === "Enter" && run(q, kind, 1)}
             autoFocus={!startScan}
@@ -369,7 +390,7 @@ function UsdaSearch({
         <div className="note">
           {scanMsg}
           {/isn't in USDA/.test(scanMsg) && (
-            <button className="btn sm mt" onClick={toCustom}>
+            <button className="btn sm mt" onClick={() => toCustom()}>
               + Custom food from label
             </button>
           )}
@@ -403,11 +424,45 @@ function UsdaSearch({
         </div>
       )}
 
-      {(shown.length > 0 || (typed.length >= 2 && !loading && !scanMsg && !error)) && (
+      {/* "All": a short list of plain whole foods, then branded products — so a brand is never 25 rows down */}
+      {sectioned && (
+        <>
+          {whole.length > 0 && (
+            <div>
+              <div className="group-label">
+                <span className="eyebrow">Whole foods</span>
+                <span className="tiny muted">USDA averages</span>
+              </div>
+              {whole.slice(0, moreWhole ? whole.length : WHOLE_PREVIEW).map((h) => (
+                <HitRow key={h.fdcId} h={h} opening={opening === h.fdcId} onOpen={() => open(h.fdcId)} />
+              ))}
+              {whole.length > WHOLE_PREVIEW && !moreWhole && (
+                <button className="btn sm ghost block muted" onClick={() => setMoreWhole(true)}>
+                  Show {whole.length - WHOLE_PREVIEW} more whole foods
+                </button>
+              )}
+            </div>
+          )}
+          {branded.length > 0 && (
+            <div>
+              <div className="group-label">
+                <span className="eyebrow">Branded products</span>
+                <span className="tiny muted">from the package label</span>
+              </div>
+              {branded.map((h) => (
+                <HitRow key={h.fdcId} h={h} opening={opening === h.fdcId} onOpen={() => open(h.fdcId)} />
+              ))}
+            </div>
+          )}
+          {!loading && !error && shown.length === 0 && <div className="empty">{hits.length > 0 ? `No ${prep} entries on this page — clear the ${prep} filter or load more.` : "No matches."}</div>}
+        </>
+      )}
+
+      {!sectioned && (shown.length > 0 || (typed.length >= 2 && !loading && !scanMsg && !error)) && (
         <div>
           {typed.length >= 2 && !scanMsg && (
             <div className="group-label">
-              <span className="eyebrow">USDA database</span>
+              <span className="eyebrow">{kind === "branded" ? "Branded products" : "Whole foods"}</span>
               {total > 0 && <span className="tiny muted num">{fmt(total)} results</span>}
             </div>
           )}
@@ -426,6 +481,21 @@ function UsdaSearch({
           Load more
         </button>
       )}
+
+      {typed.length >= 2 && !loading && !scanMsg && (
+        <div className="cant-find">
+          <div className="bold">Can&apos;t find the exact one?</div>
+          <div className="tiny muted" style={{ marginTop: 2 }}>A generic entry is an average, so a specific brand can differ a little. Two ways to get yours exactly:</div>
+          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <button className="btn soft grow" onClick={() => setScanning(true)}>
+              <ScanBarcode /> Scan barcode
+            </button>
+            <button className="btn grow" onClick={() => toCustom(q.trim())}>
+              <Tag /> Enter label
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -434,10 +504,12 @@ function CustomTab({
   onPick,
   onSave,
   allowTotals,
+  initialName,
 }: {
   onPick: (food: Food, amount?: Amount) => void;
   onSave: (food: Food) => void;
   allowTotals: boolean;
+  initialName?: string;
 }) {
   const [mode, setMode] = useState<"weigh" | "totals">("weigh");
   const [save, setSave] = useState(true);
@@ -455,6 +527,7 @@ function CustomTab({
       )}
       {mode === "weigh" ? (
         <CustomFoodForm
+          initialName={initialName}
           submitLabel="Next: enter amount eaten"
           extra={
             <label className="row small" style={{ cursor: "pointer" }}>
