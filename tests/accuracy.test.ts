@@ -190,3 +190,19 @@ test("ranking: never drops or duplicates results, and keeps USDA's order on ties
   assert.deepEqual(rankHits("", list), list);
   assert.deepEqual(rankHits("zzz", [H("A"), H("B")]).map((h) => h.name), ["A", "B"]);
 });
+
+// ---------- serving text from manufacturers ----------
+import { cleanServingText } from "../lib/core/fdc.ts";
+
+test("serving text: USDA unit codes and capitals are made readable, wording is kept", () => {
+  assert.equal(cleanServingText("4 ONZ"), "4 oz");
+  assert.equal(cleanServingText("25 GRM"), "25 g");
+  assert.equal(cleanServingText("2 TORTILLAS"), "2 tortillas");
+  assert.equal(cleanServingText("1 TBSP"), "1 tbsp");
+  assert.equal(cleanServingText("8 FL OZ"), "8 fl oz");
+  assert.equal(cleanServingText("240 MLT"), "240 ml");
+  assert.equal(cleanServingText("3/4 cup"), "3/4 cup"); // already fine
+  assert.equal(cleanServingText("1 Tbsp"), "1 Tbsp");
+  assert.equal(cleanServingText("7 Tortilla"), "7 Tortilla");
+  assert.equal(cleanServingText("  "), "");
+});

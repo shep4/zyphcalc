@@ -145,8 +145,22 @@ function brandedServing(d: Any): { label: string; size: number; unit: "g" | "ml"
   const size = Number(d?.servingSize);
   const unit = normUnit(d?.servingSizeUnit);
   if (!(size > 0) || !unit) return undefined;
-  const hh = String(d?.householdServingFullText ?? "").trim();
+  const hh = cleanServingText(String(d?.householdServingFullText ?? ""));
   return { label: hh || "1 serving", size, unit };
+}
+
+/**
+ * Manufacturers' serving text arrives with USDA unit codes and shouting: "4 ONZ", "25 GRM", "2 TORTILLAS", "1 TBSP".
+ * Turn the codes into the units people know and drop the capitals; numbers and wording are left alone.
+ */
+export function cleanServingText(raw: string): string {
+  const CODES: Record<string, string> = { onz: "oz", oza: "fl oz", grm: "g", gm: "g", mlt: "ml", lbr: "lb", pkg: "package", pc: "piece", pcs: "pieces", ea: "each" };
+  let t = raw.replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  // only lower-case text that is mostly capitals, so "3/4 cup" or "1 Tbsp" stay as written
+  const letters = t.replace(/[^a-zA-Z]/g, "");
+  if (letters.length > 1 && letters.replace(/[^A-Z]/g, "").length / letters.length > 0.7) t = t.toLowerCase();
+  return t.replace(/[a-zA-Z]+/g, (w) => CODES[w.toLowerCase()] ?? w).replace(/\bfl\.? ?oz\b/gi, "fl oz");
 }
 
 /** Nutrition Facts panel values for one serving (branded foods), when FDC provides them. */
