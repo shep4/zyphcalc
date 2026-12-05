@@ -60,9 +60,16 @@ await p.screenshot({ path: `${SHOTS}/log.png` });
 // ---- Foods tab ----
 await nav("Foods");
 await p.waitForSelector(".food-search");
-await p.waitForFunction(() => document.querySelector(".page-art.foods.lib"));
-const head = await p.locator(".page-art.foods").evaluate((el) => getComputedStyle(el).backgroundImage);
-check("Foods header shows a 02_FOODS picture", foods.some((a) => head.includes(a.image)), head);
+// the header takes turns: each 02_FOODS picture gets a day, then the built-in strawberries get one
+const headerOn = async (page) => {
+  const iso = await page.evaluate(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()]; });
+  const turn = Math.round(Date.UTC(iso[0], iso[1] - 1, iso[2]) / 86400000) % (foods.length + 1);
+  const want = turn === foods.length ? "/art/berries.webp" : [...foods].sort((x, y) => x.id.localeCompare(y.id))[turn].image;
+  await page.waitForFunction((w) => getComputedStyle(document.querySelector(".page-art.foods")).backgroundImage.includes(w), want);
+  return want;
+};
+const headToday = await headerOn(p);
+check("Foods header shows today's picture in the rotation", true, headToday);
 const row = (name) => p.locator(".food-row", { hasText: name }).first();
 await row("Salmon fillet").locator(".food-thumb img").waitFor();
 await p.waitForFunction(() => [...document.querySelectorAll(".food-thumb img")].every((i) => i.complete && i.naturalWidth > 0));
@@ -110,6 +117,21 @@ check("missing picture: the Foods header keeps the built-in art", /\/art\/berrie
 await q.locator("nav").getByRole("button", { name: "Log", exact: true }).click();
 check("missing picture: the Log background keeps the built-in bowl", /\/art\/bowl\.webp/.test(await q.locator(".dash-art").evaluate((el) => getComputedStyle(el).backgroundImage)));
 
+// ---- the next day shows the other header picture ----
+const ctx4 = await b.newContext(phone);
+const n = await ctx4.newPage();
+await n.clock.install({ time: new Date(Date.now() + 86400000) });
+await n.goto(APP);
+await n.evaluate(seed);
+await n.reload();
+await n.waitForSelector(".hero-ring");
+await n.locator("nav").getByRole("button", { name: "Foods", exact: true }).click();
+await n.waitForSelector(".food-search");
+const headTomorrow = await headerOn(n);
+check("tomorrow the header switches to the other picture", headTomorrow !== headToday, `${headToday} → ${headTomorrow}`);
+await n.waitForTimeout(700);
+await n.screenshot({ path: `${SHOTS}/foods-next-day.png` });
+
 // ---- desktop ----
 const ctx3 = await b.newContext({ viewport: { width: 1280, height: 860 } });
 const d = await ctx3.newPage();
@@ -118,7 +140,7 @@ await d.evaluate(seed);
 await d.reload();
 await d.waitForSelector(".hero-ring");
 await d.locator("nav").getByRole("button", { name: "Foods", exact: true }).click();
-await d.waitForFunction(() => document.querySelector(".page-art.foods.lib"));
+await headerOn(d);
 await d.waitForTimeout(700);
 await d.screenshot({ path: `${SHOTS}/foods-desktop.png` });
 

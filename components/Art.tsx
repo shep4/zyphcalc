@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { dailyArtFor, foodArtFor, todayArtFor, type ArtItem } from "@/lib/core/art";
+import { foodArtFor, foodsHeaderFor, todayArtFor, type ArtItem } from "@/lib/core/art";
 import { addDays, localDateStr } from "@/lib/core/nutrition";
 import type { Food } from "@/lib/core/types";
 import LIBRARY from "@/lib/data/art.json";
@@ -93,14 +93,14 @@ export function useTodayArt(date: string): { item: ArtItem; ready: boolean } | n
 }
 
 /**
- * The picture behind the Foods tab's header: one from the 02_FOODS set per day, or null to keep the built-in berries
- * (also until the file has loaded and if it can't be).
+ * The picture behind the Foods tab's header: the built-in strawberries and the 02_FOODS pictures take turns, one per
+ * day. Null means the strawberries (their day, or the library file hasn't loaded or can't be).
  */
 export function useFoodsHeaderArt(active: boolean): ArtItem | null {
   const [item, setItem] = useState<ArtItem | null>(null);
   useEffect(() => {
     if (!active || !HAS_FOODS) return;
-    const pick = dailyArtFor("foods", localDateStr(), ART);
+    const pick = foodsHeaderFor(localDateStr(), ART);
     if (!pick) return;
     let alive = true;
     const img = new Image();

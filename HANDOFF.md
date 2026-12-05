@@ -269,7 +269,9 @@ All three are committed; the deploy does not process images. `art-src/README.md`
 
 - **Folders decide use.** `01_TODAY/` = Log-screen background, one per calendar day (`todayArtFor`: stable date → picture
   walk in id order, never yesterday's picture or its `rotation_group`; today's choice is kept in `zyphcalc:art` on the
-  device). `02_FOODS/` = thumbnails on food rows (Foods tab, picker lists, USDA results) and the Foods header picture.
+  device). `02_FOODS/` = thumbnails on food rows (Foods tab, picker lists, USDA results) and the Foods header picture
+  (`foodsHeaderFor`: each library picture takes a day, then the built-in strawberries take one — with one picture
+  the two alternate daily).
 - **Matching rule** (`lib/core/art.ts → foodArtFor`): a food gets a picture only if its name contains the picture's
   first tag, or two or more of its tags. One loose tag never matches. Recipes/batches are matched on ingredient names too.
 - **Fallbacks.** No picture for a food → the row's normal icon. File fails to load → icon / built-in berries / built-in

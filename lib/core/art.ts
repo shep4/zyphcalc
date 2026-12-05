@@ -86,3 +86,15 @@ export function dailyArtFor(section: ArtItem["section"], date: string, items: Ar
   }
   return list[start];
 }
+
+/**
+ * The Foods tab's header picture for a calendar day: the built-in strawberries take one turn in the rotation and each
+ * 02_FOODS picture takes one, in id order — so with a single library picture the two simply alternate day by day.
+ * Returns null on a strawberry day.
+ */
+export function foodsHeaderFor(date: string, items: ArtItem[]): ArtItem | null {
+  const list = items.filter((i) => i.section === "foods").sort((a, b) => a.id.localeCompare(b.id));
+  const slots = list.length + 1;
+  const turn = ((dayNumber(date) % slots) + slots) % slots;
+  return turn === slots - 1 ? null : list[turn];
+}
